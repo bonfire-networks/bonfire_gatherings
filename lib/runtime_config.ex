@@ -32,6 +32,14 @@ defmodule Bonfire.Gatherings.RuntimeConfig do
     config :bonfire_common, Bonfire.Common.StartupTasks,
       run: [reserve_event_category_topics: Bonfire.Gatherings.EventCategories]
 
+    # what an answer to an event is called in notifications: its activity's verb is a plain join
+    config :bonfire_social, Bonfire.Social.Activities,
+      edge_experiences: %{
+        Bonfire.Gatherings.RSVP.Going.__pointers__(:table_id) => :rsvp_going,
+        Bonfire.Gatherings.RSVP.Interested.__pointers__(:table_id) => :rsvp_interested,
+        Bonfire.Gatherings.RSVP.NotGoing.__pointers__(:table_id) => :rsvp_not_going
+      }
+
     config :bonfire_ui_common, Bonfire.UI.Common.InputControlsLive,
       enable_fields: [title: [event: [show_by_default: true]]]
 

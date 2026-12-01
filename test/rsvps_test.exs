@@ -1,0 +1,243 @@
+defmodule Bonfire.Gatherings.RSVPsTest do
+  @moduledoc "Answering an event (going, interested, not going): one answer per person, replaced by the next, counted per answer, told to the organiser, and listed for the organiser only."
+  use Bonfire.Gatherings.DataCase, async: true
+
+  import Bonfire.Me.Fake
+  alias Bonfire.Common.Repo
+  alias Bonfire.Gatherings.RSVP.{Going, Interested, NotGoing}
+  alias Bonfire.Gatherings.RSVPs
+  alias Bonfire.Gatherings.Events
+
+  defp event!(user, boundary \\ "public") do
+    {:ok, event} =
+      Events.create(
+        current_user: user,
+        boundary: boundary,
+        event_attrs: %{
+          post_content: %{name: "A gathering"},
+          time_span: %{
+            has_beginning: DateTime.add(DateTime.utc_now(), 3600, :second),
+            has_end: DateTime.add(DateTime.utc_now(), 7200, :second)
+          }
+        }
+      )
+
+    event
+  end
+
+  defp answer_edges(user, event) do
+    import Ecto.Query
+    table_ids = Enum.map([Going, Interested, NotGoing], & &1.__pointers__(:table_id))
+
+    from(e in Bonfire.Data.Edges.Edge,
+      where: e.subject_id == ^user.id and e.object_id == ^event.id and e.table_id in ^table_ids
+    )
+    |> Repo.all()
+  end
+
+  defp notifications(user) do
+    # past the test page size of 2
+    case Bonfire.Social.FeedLoader.feed(:notifications, current_user: user, limit: 20) do
+      %{edges: edges} -> edges
+      _ -> []
+    end
+  end
+
+  describe "answer/4" do
+    test "going, then interested, leaves one edge, the interested one, counted 0 going and 1 interested" do
+      organiser = fake_user!(fake_account!())
+      me = fake_user!(fake_account!())
+      event = event!(organiser)
+
+      assert {:ok, %Going{}} = RSVPs.answer(me, event, :going)
+      assert [going_edge] = answer_edges(me, event)
+      assert going_edge.table_id == Going.__pointers__(:table_id)
+      assert %{going: 1, interested: 0} = RSVPs.counts(event)
+
+      assert {:ok, %Interested{}} = RSVPs.answer(me, event, :interested)
+      assert [interested_edge] = answer_edges(me, event)
+      assert interested_edge.table_id == Interested.__pointers__(:table_id)
+      assert %{going: 0, interested: 1} = RSVPs.counts(event)
+      assert :interested = RSVPs.my_answer(me, event)
+    end
+
+    test "not going counts in neither, and is my answer" do
+      organiser = fake_user!(fake_account!())
+      me = fake_user!(fake_account!())
+      event = event!(organiser)
+
+      assert nil == RSVPs.my_answer(me, event)
+      assert {:ok, %NotGoing{}} = RSVPs.answer(me, event, :not_going)
+
+      assert :not_going = RSVPs.my_answer(me, event)
+      assert %{going: 0, interested: 0} = RSVPs.counts(event)
+    end
+
+    test "counts of many events come from one call, each with its own numbers" do
+      organiser = fake_user!(fake_account!())
+      me = fake_user!(fake_account!())
+      other = fake_user!(fake_account!())
+      one = event!(organiser)
+      two = event!(organiser)
+
+      assert {:ok, _} = RSVPs.answer(me, one, :going)
+      assert {:ok, _} = RSVPs.answer(other, one, :interested)
+
+      assert %{} = counts = RSVPs.counts([one, two])
+      assert counts[one.id] == %{going: 1, interested: 1}
+      assert counts[two.id] == %{going: 0, interested: 0}
+    end
+
+    test "the same answer twice is not an error, returns the same shape, and leaves one edge and one count" do
+      organiser = fake_user!(fake_account!())
+      me = fake_user!(fake_account!())
+      event = event!(organiser)
+
+      assert {:ok, %Going{edge: %{}} = first} = RSVPs.answer(me, event, :going)
+      assert {:ok, %Going{edge: %{}} = second} = RSVPs.answer(me, event, :going)
+
+      assert first.id == second.id
+      assert first.edge.table_id == second.edge.table_id
+      assert [_] = answer_edges(me, event)
+      assert %{going: 1, interested: 0} = RSVPs.counts(event)
+      assert [_] = notifications(organiser)
+    end
+
+    test "an answer given between the look for an earlier one and the insert is replaced, not raised" do
+      organiser = fake_user!(fake_account!())
+      me = fake_user!(fake_account!())
+      event = event!(organiser)
+
+      # the other request's answer, which the stale `nil` for the earlier answer below did not see
+      assert {:ok, _} = RSVPs.answer(me, event, :going)
+
+      assert {:ok, %Interested{edge: %{}}} = RSVPs.replace_answer(me, event, :interested, nil, [])
+      assert [%{table_id: table_id}] = answer_edges(me, event)
+      assert table_id == Interested.__pointers__(:table_id)
+      assert %{going: 0, interested: 1} = RSVPs.counts(event)
+
+      assert {:ok, %Interested{edge: %{}}} = RSVPs.replace_answer(me, event, :interested, nil, [])
+      assert [_] = answer_edges(me, event)
+    end
+
+    test "the organiser has one notification per answer, and none for their own" do
+      organiser = fake_user!(fake_account!())
+      event = event!(organiser)
+
+      for answer <- [:going, :interested, :not_going] do
+        assert {:ok, _} = RSVPs.answer(fake_user!(fake_account!()), event, answer)
+      end
+
+      assert length(notifications(organiser)) == 3
+
+      assert {:ok, _} = RSVPs.answer(organiser, event, :going)
+      assert length(notifications(organiser)) == 3
+    end
+
+    test "changing an answer leaves the organiser one notification, of the new answer" do
+      organiser = fake_user!(fake_account!())
+      me = fake_user!(fake_account!())
+      event = event!(organiser)
+
+      assert {:ok, _} = RSVPs.answer(me, event, :going)
+      assert {:ok, _} = RSVPs.answer(me, event, :interested)
+
+      assert [_] = notifications(organiser)
+    end
+
+    test "an answer is seen only by the person who gave it, not by another user" do
+      organiser = fake_user!(fake_account!())
+      me = fake_user!(fake_account!())
+      other = fake_user!(fake_account!())
+      event = event!(organiser)
+
+      assert {:ok, _} = RSVPs.answer(me, event, :going)
+
+      assert [] = notifications(other)
+      assert {:error, _} = RSVPs.list_for_organiser(other, event)
+    end
+
+    test "a remote event is refused, and nothing is stored" do
+      Tesla.Mock.mock(fn env -> ActivityPub.Test.HttpRequestMock.request(env) end)
+      remote = Bonfire.Social.Fake.fake_remote_user!()
+      me = fake_user!(fake_account!())
+      event = event!(remote)
+
+      refute Bonfire.Social.is_local?(
+               Repo.preload(event, created: [creator: [character: :peered]])
+             )
+
+      assert {:error, _} = RSVPs.answer(me, event, :going)
+      assert [] = answer_edges(me, event)
+    end
+
+    test "someone who cannot see the event is refused, while someone who can is not" do
+      organiser = fake_user!(fake_account!())
+      me = fake_user!(fake_account!())
+      public = event!(organiser)
+      hidden = event!(organiser, "mentions")
+
+      assert {:ok, _} = RSVPs.answer(me, public, :going)
+
+      assert {:error, _} = RSVPs.answer(me, hidden, :going)
+      assert [] = answer_edges(me, hidden)
+    end
+  end
+
+  describe "my_answers/2" do
+    test "gives the person's answer to each of many events in one call, leaving out the ones they have not answered" do
+      organiser = fake_user!(fake_account!())
+      me = fake_user!(fake_account!())
+      other = fake_user!(fake_account!())
+      going = event!(organiser)
+      interested = event!(organiser)
+      unanswered = event!(organiser)
+
+      assert {:ok, _} = RSVPs.answer(me, going, :going)
+      assert {:ok, _} = RSVPs.answer(me, interested, :interested)
+      assert {:ok, _} = RSVPs.answer(other, unanswered, :going)
+
+      assert RSVPs.my_answers(me, [going, interested, unanswered]) == %{
+               going.id => :going,
+               interested.id => :interested
+             }
+
+      assert RSVPs.my_answers(me, [going.id, unanswered.id]) == %{going.id => :going}
+      assert RSVPs.my_answers(me, []) == %{}
+      assert RSVPs.my_answers(nil, [going]) == %{}
+    end
+  end
+
+  describe "list_for_organiser/2" do
+    test "a person who is not the organiser gets an error" do
+      organiser = fake_user!(fake_account!())
+      me = fake_user!(fake_account!())
+      event = event!(organiser)
+
+      assert {:ok, _} = RSVPs.answer(me, event, :going)
+
+      assert {:error, _} = RSVPs.list_for_organiser(me, event)
+    end
+
+    test "the organiser gets every answer, with the person's name" do
+      organiser = fake_user!(fake_account!())
+      event = event!(organiser)
+
+      people =
+        for answer <- [:going, :interested, :not_going], into: %{} do
+          person = fake_user!(fake_account!())
+          assert {:ok, _} = RSVPs.answer(person, event, answer)
+          {answer, person}
+        end
+
+      assert {:ok, list} = RSVPs.list_for_organiser(organiser, event)
+
+      assert length(list) == 3
+
+      for {answer, person} <- people do
+        assert %{person: listed} = Enum.find(list, &(&1.answer == answer))
+        assert listed.profile.name == person.profile.name
+      end
+    end
+  end
+end

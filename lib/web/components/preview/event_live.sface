@@ -136,23 +136,14 @@
         </a>
     {/case}
 
-    {!-- TODO: hardcoded until RSVP exists (F4) 
-    <div data-role="event_rsvp" class="rounded-box border border-divider bg-base-100 overflow-hidden">
-      <div class="flex items-center justify-between px-4 py-2.5 bg-fill border-b border-divider type-caption text-muted">
-        <span>{l("Are you going?")}</span>
-      </div>
-      <div class="p-4">
-        <div class="grid grid-cols-3 gap-2">
-          <button
-            type="button"
-            class="btn btn-sm border-base-content bg-base-content text-base-100 hover:opacity-90"
-          >{l("Going")}</button>
-          <button type="button" class="btn btn-sm btn-outline border-divider">{l("Interested")}</button>
-          <button type="button" class="btn btn-sm btn-outline border-divider">{l("Can't go")}</button>
-        </div>
-      </div>
-    </div>
-    --}
+    {!-- the answer buttons and counts, loaded with the page (`Bonfire.Gatherings.LiveHandler.update_many/2`); the buttons only on a local event --}
+    {#if is_nil(participation_url(@object))}
+      <Bonfire.Gatherings.Web.EventRSVPLive
+        id={deterministic_dom_id(Bonfire.Gatherings.Web.EventRSVPLive, id(@object), "rsvp", @parent_id)}
+        object={@object}
+        viewing_main_object
+      />
+    {/if}
 
     {#case summary(@object)}
       {#match nil}

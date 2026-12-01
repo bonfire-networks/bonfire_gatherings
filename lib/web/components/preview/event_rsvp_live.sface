@@ -1,0 +1,87 @@
+<div id={@id}>
+  <div
+    :if={@rsvp_local && @counts}
+    data-role="event_rsvp"
+    class="rounded-box border border-divider bg-base-100 overflow-hidden"
+  >
+    <div :if={current_user_id(@__context__)} class="p-4">
+      <div class="grid grid-cols-3 gap-2">
+        {#for {answer, text} <- buttons()}
+          <Dropdown
+            id={"rsvp_#{answer}_menu_#{id(@object)}"}
+            position="bottom"
+            no_flip
+            match_trigger_width
+            wrapper_class="w-full"
+            wrapper_opts={["data-role": "rsvp_#{answer}_menu"]}
+            trigger_class={
+              "btn btn-sm w-full phx-click-loading:opacity-60",
+              "border-base-content bg-base-content text-base-100 hover:opacity-90": @my_answer == answer,
+              "btn-outline border-divider": @my_answer != answer
+            }
+            trigger_opts={[
+              "data-role": "rsvp_#{answer}",
+              "aria-pressed": to_string(@my_answer == answer),
+              "phx-click": "Bonfire.Gatherings:rsvp",
+              "phx-target": @myself,
+              "phx-value-answer": answer
+            ]}
+            label={text}
+          >
+            <:trigger>{text}</:trigger>
+
+            <li>
+              {#if answer == :not_going}
+                <button
+                  type="button"
+                  data-role="rsvp_hide"
+                  phx-click="Bonfire.Boundaries.Blocks:hide"
+                  phx-value-id={id(@object)}
+                  class="flex py-2 px-3 gap-2"
+                >
+                  <#Icon iconify="ph:eye-slash-duotone" class="size-4.5" />
+                  {l("Hide")}
+                </button>
+              {#else}
+                <button
+                  type="button"
+                  data-role="rsvp_boost"
+                  phx-click="Bonfire.Social.Boosts:boost"
+                  phx-value-id={id(@object)}
+                  class="flex py-2 px-3 gap-2"
+                >
+                  <#Icon iconify="ph:rocket-launch-fill" class="size-4.5" />
+                  {l("Boost")}
+                </button>
+              {/if}
+            </li>
+          </Dropdown>
+        {/for}
+      </div>
+    </div>
+
+    <div class="flex items-center gap-4 px-4 py-2.5 bg-fill border-b border-divider type-caption text-muted">
+      <span data-role="rsvp_count_going">{count_text(@counts, :going)}</span>
+      <span data-role="rsvp_count_interested">{count_text(@counts, :interested)}</span>
+    </div>
+
+    <div
+      :if={@answers_list != nil and @answers_list != []}
+      data-role="rsvp_list"
+      class="px-4 pt-4 flex flex-col gap-2"
+    >
+      {#for {answer, text} <- buttons(),
+          people = Enum.filter(@answers_list, &(&1.answer == answer)),
+          people != []}
+        <div data-role={"rsvp_list_#{answer}"} class="type-meta">
+          <span class="font-medium text-base-content">{text}</span>
+          <ul class="text-muted">
+            {#for %{person: person} <- people}
+              <li>{e(person, :profile, :name, nil) || e(person, :character, :username, nil)}</li>
+            {/for}
+          </ul>
+        </div>
+      {/for}
+    </div>
+  </div>
+</div>

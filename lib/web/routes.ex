@@ -4,14 +4,6 @@ defmodule Bonfire.Gatherings.Web.Routes do
   defmacro __using__(_) do
     quote do
       # pages anyone can view
-      scope "/gatherings/", Bonfire.Gatherings.Web do
-        pipe_through(:browser)
-
-        live("/", HomeLive)
-        live("/about", AboutLive)
-      end
-
-      # upcoming events, and those tagged with a topic (named by its username, or its id if it has no character); moved from `bonfire_ui_social`
       scope "/", Bonfire.Gatherings.Web do
         pipe_through(:browser)
 
@@ -76,7 +68,7 @@ defmodule Bonfire.Gatherings.Web.Routes do
       scope "/gatherings/", Bonfire.Gatherings.Web do
         pipe_through(:browser)
         pipe_through(:user_required)
-        live("/new", NewLive)
+        # live("/new", NewLive)
       end
 
       # pages only admins can view

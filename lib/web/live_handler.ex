@@ -3,7 +3,93 @@ defmodule Bonfire.Gatherings.LiveHandler do
   use Bonfire.UI.Common.Web, :live_handler
 
   alias Bonfire.Gatherings.Events
+  alias Bonfire.Gatherings.RSVPs
   alias Bonfire.Gatherings.Web.NewEventButtonLive
+
+  # the answers a button may send, by name (never turn a client string into an atom)
+  @answers %{"going" => :going, "interested" => :interested, "not_going" => :not_going}
+
+  # from the event page's RSVP block (`Bonfire.Gatherings.Web.EventRSVPLive`, a stateful component, so the socket is its own)
+  def handle_event("rsvp", %{"answer" => answer}, socket) when is_map_key(@answers, answer) do
+    current_user = current_user_required!(socket)
+    event = e(assigns(socket), :object, nil)
+
+    case RSVPs.answer(current_user, event, Map.fetch!(@answers, answer)) do
+      {:ok, _answer} ->
+        {:noreply,
+         socket
+         |> assign(
+           my_answer: RSVPs.my_answer(current_user, event),
+           counts: RSVPs.counts(event),
+           answers_list:
+             if(e(assigns(socket), :answers_list, nil), do: organiser_list(current_user, event))
+         )}
+
+      {:error, message} when is_binary(message) ->
+        {:noreply, assign_error(socket, message)}
+
+      other ->
+        error(other, "Could not save the answer")
+        {:noreply, assign_error(socket, l("Could not save your answer"))}
+    end
+  end
+
+  @doc "Batch preload for the RSVP blocks on a page (one per event shown as the page's main object): the viewer's answer for all of them in one query, the counts for all in one query, and, only for the main object's own organiser, the list of answers."
+  def update_many(assigns_sockets, opts \\ []) do
+    update_many_async(
+      assigns_sockets,
+      opts ++
+        [
+          assigns_to_params_fn: &rsvp_assigns_to_params/1,
+          preload_fn: &rsvp_preload/3,
+          id: assigns_sockets |> List.first() |> elem(0) |> id()
+        ]
+    )
+  end
+
+  defp rsvp_assigns_to_params(assigns) do
+    object = e(assigns, :object, nil)
+
+    %{
+      component_id: assigns.id,
+      object: object,
+      object_id: uid(object),
+      viewing_main_object: e(assigns, :viewing_main_object, false),
+      previous_my_answer: e(assigns, :my_answer, nil),
+      previous_counts: e(assigns, :counts, nil)
+    }
+  end
+
+  defp rsvp_preload(components, ids, current_user) do
+    my_answers = if current_user, do: RSVPs.my_answers(current_user, ids), else: %{}
+    counts = RSVPs.counts(Enum.map(components, & &1.object))
+
+    Map.new(components, fn component ->
+      # the creator's character and peered are what `is_local?` reads
+      object =
+        repo().maybe_preload(component.object, created: [creator: [character: :peered]])
+
+      {component.component_id,
+       %{
+         rsvp_local: Bonfire.Social.is_local?(object),
+         my_answer: Map.get(my_answers, component.object_id) || component.previous_my_answer,
+         counts: Map.get(counts, component.object_id) || component.previous_counts,
+         answers_list:
+           if(
+             component.viewing_main_object && current_user &&
+               id(current_user) == e(object, :created, :creator_id, nil),
+             do: organiser_list(current_user, object)
+           )
+       }}
+    end)
+  end
+
+  defp organiser_list(user, event) do
+    case RSVPs.list_for_organiser(user, event) do
+      {:ok, list} -> list
+      _ -> nil
+    end
+  end
 
   def handle_event("create_event", %{"post" => post_params} = params, socket) do
     handle_event("create_event", Map.merge(Map.drop(params, ["post"]), post_params), socket)
