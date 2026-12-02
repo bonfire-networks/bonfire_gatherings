@@ -336,6 +336,64 @@ defmodule Bonfire.Gatherings.EventsTest do
     assert thread_id == event.id
   end
 
+  describe "who may attend a new event" do
+    defp attendance_event(user, extra \\ []) do
+      Events.create(
+        [
+          current_user: user,
+          boundary: "public",
+          event_attrs: event_attrs(%{post_content: %{name: "Attendance party"}})
+        ]
+        |> Keyword.merge(extra)
+      )
+    end
+
+    test "a membership that is refused leaves no event behind" do
+      user = fake_user!()
+
+      assert {:error, _} = attendance_event(user, membership: "no_such_membership")
+
+      refute Repo.get_by(Bonfire.Data.Social.PostContent, name: "Attendance party")
+    end
+
+    test "with no membership given, takes the creator's default: a public default is `open`, which anyone may answer, with no asking" do
+      user = fake_user!()
+
+      assert {:ok, event} = attendance_event(user)
+
+      assert Bonfire.Boundaries.Presets.membership_slug(event) == "open"
+      assert Bonfire.Boundaries.can?(fake_user!(), :join, event)
+
+      assert {:ok, answer} = Bonfire.Gatherings.RSVPs.answer(fake_user!(), event, :going)
+      refute answer == :requested
+    end
+
+    test "with no membership given, takes the creator's default event preset when they have set one" do
+      user = fake_user!()
+
+      {:ok, _} =
+        Bonfire.Common.Settings.put([:bonfire_gatherings, :default_event_preset], "private",
+          current_user: user,
+          scope: :user
+        )
+
+      user = Repo.maybe_preload(user, :settings, force: true)
+
+      # the private preset's own visibility: invite only has no place on a public event, which carries the grant to ask
+      assert {:ok, event} = attendance_event(user, boundary: "mentions")
+      assert Bonfire.Boundaries.Presets.membership_slug(event) == "invite_only"
+    end
+
+    test "a membership given is the one applied, and the default is not stacked on it" do
+      user = fake_user!()
+
+      assert {:ok, event} = attendance_event(user, membership: "on_request")
+
+      assert Bonfire.Boundaries.Presets.membership_slug(event) == "on_request"
+      refute Bonfire.Boundaries.can?(fake_user!(), :join, event)
+    end
+  end
+
   test "an event needs a start" do
     user = fake_user!()
 

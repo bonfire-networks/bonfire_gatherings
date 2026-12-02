@@ -15,8 +15,15 @@ defmodule Bonfire.Gatherings.Web.EventRSVPLive do
   # `[%{answer:, person:}]`, only for the organiser
   prop answers_list, :any, default: nil
 
-  # nil until loaded; a local event can be answered, and so can a remote one whose host takes answers over ActivityPub
+  # nil until loaded; whether the viewer may join the event (its membership grants that, and for a remote one only when its host takes answers over ActivityPub)
   prop rsvp_enabled, :any, default: nil
+
+  # the viewer may not join the event but may ask to attend it, so going is a request
+  prop ask_to_attend, :any, default: nil
+  # the viewer has asked to attend, and the organiser has not decided yet
+  prop my_request, :any, default: nil
+  # `[%{request:, person:}]`, only for the organiser
+  prop requests_list, :any, default: nil
 
   def update_many(assigns_sockets),
     do: Bonfire.Gatherings.LiveHandler.update_many(assigns_sockets, caller_module: __MODULE__)
@@ -29,6 +36,11 @@ defmodule Bonfire.Gatherings.Web.EventRSVPLive do
       {:not_going, l("Not going")}
     ]
   end
+
+  @doc "What a button says: going is \"Ask to attend\" where the viewer may only ask, and \"Requested\" once they have."
+  def button_label(:going, _text, _ask_to_attend, true), do: l("Requested")
+  def button_label(:going, _text, true, _my_request), do: l("Ask to attend")
+  def button_label(_answer, text, _ask_to_attend, _my_request), do: text
 
   def count_text(%{going: n}, :going), do: l("%{count} going", count: n)
   def count_text(%{interested: n}, :interested), do: l("%{count} interested", count: n)

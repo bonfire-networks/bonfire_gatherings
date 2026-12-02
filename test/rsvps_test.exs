@@ -8,11 +8,13 @@ defmodule Bonfire.Gatherings.RSVPsTest do
   alias Bonfire.Gatherings.RSVPs
   alias Bonfire.Gatherings.Events
 
-  defp event!(user, boundary \\ "public") do
+  # `membership` is who may attend (a membership slug); nil leaves the event as events were made before attendance had its own option
+  defp event!(user, boundary \\ "public", membership \\ "open") do
     {:ok, event} =
       Events.create(
         current_user: user,
         boundary: boundary,
+        membership: membership || false,
         event_attrs: %{
           post_content: %{name: "A gathering"},
           time_span: %{
@@ -161,7 +163,7 @@ defmodule Bonfire.Gatherings.RSVPsTest do
       Tesla.Mock.mock(fn env -> ActivityPub.Test.HttpRequestMock.request(env) end)
       remote = Bonfire.Social.Fake.fake_remote_user!()
       me = fake_user!(fake_account!())
-      event = event!(remote)
+      event = event!(remote, "public", nil)
 
       refute Bonfire.Boundaries.can?(me, :join, event)
 
@@ -177,7 +179,7 @@ defmodule Bonfire.Gatherings.RSVPsTest do
       Tesla.Mock.mock(fn env -> ActivityPub.Test.HttpRequestMock.request(env) end)
       remote = Bonfire.Social.Fake.fake_remote_user!()
       me = fake_user!(fake_account!())
-      event = event!(remote)
+      event = event!(remote, "public", nil)
 
       Bonfire.Boundaries.Controlleds.add_acls(event, :everyone_may_join,
         skip_boundary_check: true
@@ -199,6 +201,42 @@ defmodule Bonfire.Gatherings.RSVPsTest do
 
       assert {:error, _} = RSVPs.answer(me, hidden, :going)
       assert [] = answer_edges(me, hidden)
+    end
+  end
+
+  describe "which events take answers (the :join verb, for local events too)" do
+    test "an event with no attendance setting, as made before it had its own option, is refused, and answered once the data migration gave it `open`" do
+      alias Bonfire.Gatherings.EventMembershipDataMigration, as: Migration
+      organiser = fake_user!(fake_account!())
+      me = fake_user!(fake_account!())
+      event = event!(organiser, "public", nil)
+
+      refute Bonfire.Boundaries.can?(me, :join, event)
+
+      # a public event carries the grant to ask, which is all that asking to attend is: going is a request until the migration
+      assert {:ok, :requested} = RSVPs.answer(me, event, :going)
+      assert [] = answer_edges(me, event)
+
+      Migration.migrate(Repo.all(Migration.base_query()))
+
+      assert Bonfire.Boundaries.can?(me, :join, event)
+      assert {:ok, _} = RSVPs.answer(me, event, :going)
+      assert :going = RSVPs.my_answer(me, event)
+    end
+
+    test "an event for local people only takes the answers of local people: a person of another instance is refused" do
+      Tesla.Mock.mock(fn env -> ActivityPub.Test.HttpRequestMock.request(env) end)
+      organiser = fake_user!(fake_account!())
+      local = fake_user!(fake_account!())
+      remote = Bonfire.Social.Fake.fake_remote_user!()
+      event = event!(organiser, "local", "local:members")
+
+      assert Bonfire.Boundaries.can?(local, :join, event)
+      refute Bonfire.Boundaries.can?(remote, :join, event)
+
+      assert {:ok, _} = RSVPs.answer(local, event, :going)
+      assert {:error, _} = RSVPs.answer(remote, event, :going)
+      assert [] = answer_edges(remote, event)
     end
   end
 

@@ -32,6 +32,14 @@ defmodule Bonfire.Gatherings.Web.CreateEventLive do
   def smart_input_icon(_), do: "ph:calendar-blank-duotone"
   def smart_input_label(_), do: l("Event")
 
+  @doc "The composer's policy dropdown for events, in place of the plain \"Visible to\" picker (see `Bonfire.Gatherings.EventPresets`)."
+  def smart_input_policy(smart_input_opts, to_boundaries, context),
+    do: Bonfire.Gatherings.EventPresets.policy(smart_input_opts, to_boundaries, context)
+
+  @doc "What a choice in that dropdown, or in the boundary modal's \"Who can attend\" section, sets."
+  def smart_input_policy_choose(params, smart_input_opts, context),
+    do: Bonfire.Gatherings.EventPresets.choose(params, smart_input_opts, context)
+
   @doc "Offered only where the instance allows creating events."
   def smart_input_tray?, do: Bonfire.Gatherings.Web.NewEventButtonLive.local_creation?()
 end

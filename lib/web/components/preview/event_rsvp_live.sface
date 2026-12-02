@@ -26,9 +26,9 @@
               "phx-target": @myself,
               "phx-value-answer": answer
             ]}
-            label={text}
+            label={button_label(answer, text, @ask_to_attend, @my_request)}
           >
-            <:trigger>{text}</:trigger>
+            <:trigger>{button_label(answer, text, @ask_to_attend, @my_request)}</:trigger>
 
             <li>
               {#if answer == :not_going}
@@ -63,6 +63,39 @@
     <div class="flex items-center gap-4 px-4 py-2.5 bg-fill border-b border-divider type-caption text-muted">
       <span data-role="rsvp_count_going">{count_text(@counts, :going)}</span>
       <span data-role="rsvp_count_interested">{count_text(@counts, :interested)}</span>
+    </div>
+
+    <div
+      :if={@requests_list != nil and @requests_list != []}
+      data-role="rsvp_requests"
+      class="px-4 pt-4 flex flex-col gap-2"
+    >
+      <span class="type-meta font-medium text-base-content">{l("Asked to attend")}</span>
+      {#for %{request: request, person: person} <- @requests_list}
+        <div data-role="rsvp_request" class="flex items-center justify-between gap-2 type-meta">
+          <span class="text-muted">{e(person, :profile, :name, nil) || e(person, :character, :username, nil)}</span>
+          <div class="flex gap-2">
+            <button
+              type="button"
+              data-role="rsvp_request_accept"
+              phx-click="Bonfire.Gatherings:rsvp_decide"
+              phx-target={@myself}
+              phx-value-request_id={request.id}
+              phx-value-decision="accept"
+              class="btn btn-sm btn-primary"
+            >{l("Accept")}</button>
+            <button
+              type="button"
+              data-role="rsvp_request_decline"
+              phx-click="Bonfire.Gatherings:rsvp_decide"
+              phx-target={@myself}
+              phx-value-request_id={request.id}
+              phx-value-decision="decline"
+              class="btn btn-sm"
+            >{l("Decline")}</button>
+          </div>
+        </div>
+      {/for}
     </div>
 
     <div

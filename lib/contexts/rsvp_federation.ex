@@ -86,7 +86,7 @@ defmodule Bonfire.Gatherings.RSVPs.Federation do
 
   - `Join` and `Accept` are going, `TentativeAccept` interested, `Reject` not going, each replacing their earlier answer.
   - `Leave`, and an `Undo` of what was going, interested or not going, remove the answer, but only when it is still the one that was undone, so a late `Undo` of an earlier answer does not take back a newer one.
-  - A `Join` is answered at once with an `Accept` from the organiser to the joiner alone, as the events we take answers for are open.
+  - A `Join` of an event anyone may join is answered at once with an `Accept` from the organiser to the joiner alone. One of an event people ask to attend becomes a request to its organiser, and is answered with the `Accept` (`accept_requested_join/2`) when they accept it. One of an event that does not take the person's answers is ignored.
 
   An answer to an event hosted elsewhere is ignored, and so is an `Undo` of anything that is not an answer to an event, which is left to whatever else handles it.
   """
@@ -120,10 +120,31 @@ defmodule Bonfire.Gatherings.RSVPs.Federation do
   end
 
   defp answer(person, event, type, activity) do
-    with {:ok, answer} <-
-           RSVPs.answer(person, event, @received_answers[type], skip_federation: true) do
-      if type == "Join", do: accept_join(event, activity)
-      {:ok, answer}
+    case RSVPs.answer(person, event, @received_answers[type], skip_federation: true) do
+      # a `Join` of an event people ask to attend: the organiser answers it once they decide on the request
+      {:ok, :requested} ->
+        {:ok, :requested}
+
+      {:ok, answer} ->
+        if type == "Join", do: accept_join(event, activity)
+        {:ok, answer}
+
+      # not an error of the activity: the event does not take answers from this person, so there is nothing to retry
+      {:error, reason} ->
+        debug(reason, "Ignoring an answer the event does not take")
+        {:ok, :skipped}
+    end
+  end
+
+  @doc "The organiser of the event accepting the `Join` of a person elsewhere, whose request to attend they accepted: the `Accept` of the `Join` they sent, to the person alone. Nothing for one of ours, or one who never sent a `Join`."
+  def accept_requested_join(event, person) do
+    with false <- Bonfire.Social.is_local?(person),
+         {:ok, %{ap_id: person_ap_id}} <- Actor.get_cached(pointer: person),
+         {:ok, %{data: %{"id" => event_ap_id}}} <- Object.get_cached(pointer: event),
+         %{} = join <- Object.fetch_latest_activity(person_ap_id, event_ap_id, "Join") do
+      accept_join(event, join)
+    else
+      _ -> :ok
     end
   end
 

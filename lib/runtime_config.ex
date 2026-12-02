@@ -43,6 +43,40 @@ defmodule Bonfire.Gatherings.RuntimeConfig do
     config :bonfire_ui_common, Bonfire.UI.Common.InputControlsLive,
       enable_fields: [title: [event: [show_by_default: true]]]
 
+    # The composer's event presets, each bundling who can see the event (`visibility`: one of the post boundary presets, `:bonfire_boundaries` `preset_order`) with who can attend it (`membership`: a slug of the `membership` dimension in `:bonfire_boundaries` `preset_dimensions`). With `invite_only`, creating the event also lets the people it is shown to (mentioned or picked) attend, as the slug alone lets nobody.
+    config :bonfire_gatherings,
+      event_preset_order: ["open", "ask_to_attend", "local_community", "private"],
+      event_presets: %{
+        "open" => %{
+          label: l("Open"),
+          description: l("Anyone can see the event and attend."),
+          icon: "ph:globe-duotone",
+          visibility: "public",
+          membership: "open"
+        },
+        "ask_to_attend" => %{
+          label: l("Ask to attend"),
+          description: l("Anyone can see the event, and you approve who attends."),
+          icon: "ph:hand-waving-duotone",
+          visibility: "public",
+          membership: "on_request"
+        },
+        "local_community" => %{
+          label: l("Local community"),
+          description: l("Only people on this instance can see the event and attend."),
+          icon: "ph:campfire-duotone",
+          visibility: "local",
+          membership: "local:members"
+        },
+        "private" => %{
+          label: l("Private"),
+          description: l("Only the people you invite or mention can see the event and attend."),
+          icon: "ph:lock-duotone",
+          visibility: "mentions",
+          membership: "invite_only"
+        }
+      }
+
     config :bonfire, :ui,
       object_preview: [
         {Bonfire.Gatherings.Event, Bonfire.Gatherings.Web.Preview.EventLive}
@@ -155,10 +189,12 @@ defmodule Bonfire.Gatherings.RuntimeConfig do
           ],
           EctoActs.Begin,
           EctoActs.Work,
+          # who may attend, from the `membership` option (else the creator's default event preset), in the transaction of the insert so a refused one leaves no event, and before the event is sent: what it says of taking answers is read from it
+          {Bonfire.Gatherings.Acts.Membership, @event_act_opts},
           EctoActs.Commit,
           [
             {Bonfire.Search.Acts.Queue, @event_act_opts},
-            # ties an incoming AP object to the event, and over C2S sends the client's own document; events made here are not sent yet, as there is no `Events.ap_publish_activity`
+            # ties an incoming AP object to the event, and over C2S sends the client's own document; an event made here is sent through `Events.ap_publish_activity/4`
             {Bonfire.Social.Acts.Federate, @event_act_opts}
           ],
           {Bonfire.Tags.Acts.AutoBoost, @event_act_opts}

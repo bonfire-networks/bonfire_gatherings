@@ -14,6 +14,7 @@ defmodule Bonfire.Gatherings.Web.RsvpNotificationsTest do
       Events.create(
         current_user: organiser,
         boundary: "public",
+        membership: "open",
         event_attrs: %{
           post_content: %{name: "Harvest Supper"},
           time_span: %{

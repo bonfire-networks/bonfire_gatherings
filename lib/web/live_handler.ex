@@ -15,6 +15,10 @@ defmodule Bonfire.Gatherings.LiveHandler do
     event = e(assigns(socket), :object, nil)
 
     case RSVPs.answer(current_user, event, Map.fetch!(@answers, answer)) do
+      # going, on an event people ask to attend: sent to the organiser, whose decision records the answer
+      {:ok, :requested} ->
+        {:noreply, assign(socket, my_request: true)}
+
       {:ok, _answer} ->
         {:noreply,
          socket
@@ -31,6 +35,32 @@ defmodule Bonfire.Gatherings.LiveHandler do
       other ->
         error(other, "Could not save the answer")
         {:noreply, assign_error(socket, l("Could not save your answer"))}
+    end
+  end
+
+  # the organiser accepting or declining a request to attend, from the list on the event's page: only a request listed there (so one for this event) is decided
+  def handle_event("rsvp_decide", %{"request_id" => request_id, "decision" => decision}, socket)
+      when decision in ["accept", "decline"] do
+    current_user = current_user_required!(socket)
+    event = e(assigns(socket), :object, nil)
+
+    with {:ok, requests} <- RSVPs.list_requests_for_organiser(current_user, event),
+         %{request: request} <- Enum.find(requests, &(&1.request.id == request_id)),
+         {:ok, _} <-
+           if(decision == "accept",
+             do: RSVPs.accept_request(current_user, request),
+             else: RSVPs.decline_request(current_user, request)
+           ) do
+      {:noreply,
+       assign(socket,
+         counts: RSVPs.counts(event),
+         answers_list: organiser_list(current_user, event),
+         requests_list: requests_list(current_user, event)
+       )}
+    else
+      other ->
+        error(other, "Could not decide the request")
+        {:noreply, assign_error(socket, l("Could not save your decision"))}
     end
   end
 
@@ -57,6 +87,7 @@ defmodule Bonfire.Gatherings.LiveHandler do
       object_boundary: e(assigns, :object_boundary, nil),
       viewing_main_object: e(assigns, :viewing_main_object, false),
       previous_my_answer: e(assigns, :my_answer, nil),
+      previous_my_request: e(assigns, :my_request, nil),
       previous_counts: e(assigns, :counts, nil)
     }
   end
@@ -64,34 +95,52 @@ defmodule Bonfire.Gatherings.LiveHandler do
   defp rsvp_preload(components, ids, current_user) do
     my_answers = if current_user, do: RSVPs.my_answers(current_user, ids), else: %{}
     counts = RSVPs.counts(Enum.map(components, & &1.object))
+    requested = RSVPs.requested_ids(current_user, ids)
 
     Map.new(components, fn component ->
       # the creator's character and peered are what `is_local?` reads
       object =
         repo().maybe_preload(component.object, created: [creator: [character: :peered]])
 
+      may_join? = may?(current_user, :join, object, component)
+
+      # an event hosted here that the viewer may not join but may ask to
+      ask_to_attend? =
+        not may_join? and Bonfire.Social.is_local?(object) and
+          may?(current_user, :request, object, component)
+
+      organiser? =
+        component.viewing_main_object && current_user &&
+          id(current_user) == e(object, :created, :creator_id, nil)
+
       {component.component_id,
        %{
-         rsvp_enabled:
-           Bonfire.Social.is_local?(object) or may_join?(current_user, object, component),
+         rsvp_enabled: may_join? or ask_to_attend?,
+         ask_to_attend: ask_to_attend?,
+         my_request:
+           MapSet.member?(requested, component.object_id) ||
+             component.previous_my_request == true,
          my_answer: Map.get(my_answers, component.object_id) || component.previous_my_answer,
          counts: Map.get(counts, component.object_id) || component.previous_counts,
-         answers_list:
-           if(
-             component.viewing_main_object && current_user &&
-               id(current_user) == e(object, :created, :creator_id, nil),
-             do: organiser_list(current_user, object)
-           )
+         answers_list: if(organiser?, do: organiser_list(current_user, object)),
+         requests_list: if(organiser?, do: requests_list(current_user, object))
        }}
     end)
   end
 
-  # a remote event takes answers when its boundary lets the viewer join it: read from the boundary the page already loaded, else asked of the event
-  defp may_join?(current_user, _object, %{object_boundary: %{} = object_boundary}),
-    do: Bonfire.Boundaries.can?(current_user, :join, object_boundary)
+  # whether the viewer holds the verb on the event: read from the boundary the page already loaded, else asked of the event
+  defp may?(current_user, verb, _object, %{object_boundary: %{} = object_boundary}),
+    do: Bonfire.Boundaries.can?(current_user, verb, object_boundary)
 
-  defp may_join?(current_user, object, _component),
-    do: Bonfire.Boundaries.can?(current_user, :join, object)
+  defp may?(current_user, verb, object, _component),
+    do: Bonfire.Boundaries.can?(current_user, verb, object)
+
+  defp requests_list(user, event) do
+    case RSVPs.list_requests_for_organiser(user, event) do
+      {:ok, list} -> list
+      _ -> nil
+    end
+  end
 
   defp organiser_list(user, event) do
     case RSVPs.list_for_organiser(user, event) do
@@ -140,7 +189,8 @@ defmodule Bonfire.Gatherings.LiveHandler do
              boundary: e(params, "to_boundaries", nil) |> List.wrap() |> List.first(),
              to_circles: to_circles,
              verb_grants: verb_grants,
-             context_id: e(params, "context_id", nil)
+             context_id: e(params, "context_id", nil),
+             membership: attendance_slug(params, current_user)
            ) do
       # |> drop_place_on_error(place) do
       {:noreply,
@@ -158,6 +208,18 @@ defmodule Bonfire.Gatherings.LiveHandler do
         error(other, "Could not create the event")
         {:noreply, assign_error(socket, l("Could not create your event"))}
     end
+  end
+
+  # who can attend, from the composer's preset (`policy_choice`) or its modal section (`policy_membership`), which `Events.create/1` applies to the new event before it is sent; a form without either leaves what creating the event sets
+  defp attendance_slug(params, current_user) do
+    choice = e(params, "policy_choice", nil)
+    membership = e(params, "policy_membership", nil)
+
+    if choice || membership,
+      do:
+        Bonfire.Gatherings.EventPresets.membership_for(choice, membership,
+          current_user: current_user
+        )
   end
 
   defp event_attrs(params) do

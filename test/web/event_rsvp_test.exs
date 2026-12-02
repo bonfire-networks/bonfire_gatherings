@@ -14,11 +14,13 @@ defmodule Bonfire.Gatherings.Web.EventRsvpTest do
     {:ok, conn: conn(user: organiser, account: account), organiser: organiser, event: event}
   end
 
-  defp event!(user, name \\ "Harvest Supper") do
+  # `membership` is who may attend (a membership slug); nil leaves the event as events were made before attendance had its own option
+  defp event!(user, name \\ "Harvest Supper", membership \\ "open", boundary \\ "public") do
     {:ok, event} =
       Events.create(
         current_user: user,
-        boundary: "public",
+        boundary: boundary,
+        membership: membership || false,
         event_attrs: %{
           post_content: %{name: name},
           time_span: %{
@@ -84,7 +86,7 @@ defmodule Bonfire.Gatherings.Web.EventRsvpTest do
     Tesla.Mock.mock(fn env -> ActivityPub.Test.HttpRequestMock.request(env) end)
     remote = Bonfire.Social.Fake.fake_remote_user!()
     {_user, conn} = signed_in()
-    event = event!(remote, "Far Away Fair")
+    event = event!(remote, "Far Away Fair", nil)
     Bonfire.Boundaries.Controlleds.add_acls(event, :everyone_may_join, skip_boundary_check: true)
 
     conn
@@ -102,7 +104,7 @@ defmodule Bonfire.Gatherings.Web.EventRsvpTest do
   test "a remote event the viewer may not join (its host takes no answers over ActivityPub) shows no buttons" do
     Tesla.Mock.mock(fn env -> ActivityPub.Test.HttpRequestMock.request(env) end)
     remote = Bonfire.Social.Fake.fake_remote_user!()
-    event = event!(remote, "Far Away Fair")
+    event = event!(remote, "Far Away Fair", nil)
     {_user, conn} = signed_in()
 
     conn
@@ -111,6 +113,138 @@ defmodule Bonfire.Gatherings.Web.EventRsvpTest do
     |> refute_has("[data-role=rsvp_going]")
     |> refute_has("[data-role=rsvp_interested]")
     |> refute_has("[data-role=rsvp_not_going]")
+  end
+
+  test "an event nobody may join or ask to join (invite only) shows no block, to someone who can see it" do
+    invite_only = event!(elem(signed_in(), 0), "Old Supper", nil)
+
+    # public events carry the grant to ask, which invite only takes away
+    :ok =
+      Bonfire.Boundaries.Dimensions.apply_membership(invite_only, "invite_only",
+        skip_boundary_check: true
+      )
+
+    {_user, conn} = signed_in()
+
+    organiser_event = invite_only
+
+    conn
+    |> open(organiser_event)
+    |> assert_has("[data-id=event_preview]", text: "Old Supper")
+    |> refute_has("[data-role=event_rsvp]")
+    |> refute_has("[data-role=rsvp_going]")
+  end
+
+  test "an event for local people only shows the buttons to a local viewer, and none to someone of another instance" do
+    Tesla.Mock.mock(fn env -> ActivityPub.Test.HttpRequestMock.request(env) end)
+    event = event!(elem(signed_in(), 0), "Neighbours' Supper", "local:members", "local")
+    {_user, conn} = signed_in()
+
+    conn
+    |> open(event)
+    |> assert_has("[data-role=rsvp_going]")
+    |> assert_has("[data-role=rsvp_count_going]", text: "0 going")
+
+    # a person of another instance is shown the block only when they may join, which the boundary the page loads answers
+    remote = Bonfire.Social.Fake.fake_remote_user!()
+    refute Bonfire.Boundaries.can?(remote, :join, event)
+  end
+
+  describe "an event to ask to attend" do
+    setup %{organiser: organiser} do
+      {:ok, ask: event!(organiser, "Ask Supper", "on_request")}
+    end
+
+    test "has Ask to attend in place of Going, and Requested once asked", %{ask: ask} do
+      {user, conn} = signed_in()
+
+      conn
+      |> open(ask)
+      |> assert_has("[data-role=rsvp_going]", text: "Ask to attend")
+      |> assert_has("[data-role=rsvp_interested]", text: "Interested")
+      |> click_button("[data-role=rsvp_going]", "Ask to attend")
+      |> assert_has("[data-role=rsvp_going]", text: "Requested")
+      |> assert_has("[data-role=rsvp_count_going]", text: "0 going")
+
+      assert RSVPs.requested?(user, ask)
+      assert nil == RSVPs.my_answer(user, ask)
+
+      # the state is read back when the page is opened again
+      conn
+      |> open(ask)
+      |> assert_has("[data-role=rsvp_going]", text: "Requested")
+    end
+
+    test "interested is answered at once", %{ask: ask} do
+      {user, conn} = signed_in()
+
+      conn
+      |> open(ask)
+      |> click_button("[data-role=rsvp_interested]", "Interested")
+      |> assert_has("[data-role=rsvp_interested][aria-pressed=true]")
+
+      assert :interested = RSVPs.my_answer(user, ask)
+    end
+
+    test "the organiser accepts a request from the list of who answered, which makes the person going",
+         %{conn: organiser_conn, ask: ask} do
+      {user, conn} = signed_in()
+      conn |> open(ask) |> click_button("[data-role=rsvp_going]", "Ask to attend")
+
+      organiser_conn
+      |> open(ask)
+      |> assert_has("[data-role=rsvp_requests]", text: user.profile.name)
+      |> click_button("[data-role=rsvp_request_accept]", "Accept")
+      |> assert_has("[data-role=rsvp_list_going]", text: user.profile.name)
+      |> refute_has("[data-role=rsvp_requests]")
+      |> assert_has("[data-role=rsvp_count_going]", text: "1 going")
+
+      assert :going = RSVPs.my_answer(user, ask)
+    end
+
+    test "the organiser declines a request from the list, and the person is left out",
+         %{conn: organiser_conn, ask: ask} do
+      {user, conn} = signed_in()
+      conn |> open(ask) |> click_button("[data-role=rsvp_going]", "Ask to attend")
+
+      organiser_conn
+      |> open(ask)
+      |> click_button("[data-role=rsvp_request_decline]", "Decline")
+      |> refute_has("[data-role=rsvp_requests]")
+      |> refute_has("[data-role=rsvp_list_going]")
+
+      refute RSVPs.requested?(user, ask)
+      assert nil == RSVPs.my_answer(user, ask)
+    end
+
+    test "the organiser accepts a request from their notifications", %{
+      conn: organiser_conn,
+      ask: ask
+    } do
+      {user, conn} = signed_in()
+      conn |> open(ask) |> click_button("[data-role=rsvp_going]", "Ask to attend")
+
+      organiser_conn
+      |> visit("/notifications")
+      |> wait_async()
+      |> assert_has("[data-id=feed] article", text: user.profile.name)
+      |> assert_has("[data-id=feed] article", text: "Ask Supper")
+      |> click_button("[data-id=feed] article button", "Approve")
+      |> assert_has("[data-id=flash_info]", text: "Join request approved")
+
+      assert :going = RSVPs.my_answer(user, ask)
+    end
+
+    test "someone else sees no requests", %{ask: ask} do
+      {user, conn} = signed_in()
+      conn |> open(ask) |> click_button("[data-role=rsvp_going]", "Ask to attend")
+      {_other, other_conn} = signed_in()
+
+      other_conn
+      |> open(ask)
+      |> refute_has("[data-role=rsvp_requests]")
+      |> refute_has("[data-role=rsvp_requests]", text: user.profile.name)
+    end
   end
 
   test "a guest sees the counts, and no buttons", %{event: event} do

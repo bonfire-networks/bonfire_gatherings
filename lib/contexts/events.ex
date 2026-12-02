@@ -12,8 +12,8 @@ defmodule Bonfire.Gatherings.Events do
   def schema_module, do: Event
   def query_module, do: __MODULE__
 
-  # FEP-1cbd: anyone may attend, without the organiser's approval
-  @can_attend_public %{"automaticApproval" => ["https://www.w3.org/ns/activitystreams#Public"]}
+  # the audience of FEP-1cbd's `canAttend` that means everyone
+  @public_uri "https://www.w3.org/ns/activitystreams#Public"
 
   # an event made here is built by `ap_publish_activity/4`; a C2S event goes out as the client's own document, which the epic's Federate act finds already stored
   @behaviour Bonfire.Federate.ActivityPub.FederationModules
@@ -22,7 +22,7 @@ defmodule Bonfire.Gatherings.Events do
   @doc """
   Creates an event by running the `:create` epic configured in `Bonfire.Gatherings.RuntimeConfig`.
 
-  Options: `current_user`, `event_attrs` (`post_content`, `time_span`, optionally `primary_geolocation`), `boundary`.
+  Options: `current_user`, `event_attrs` (`post_content`, `time_span`, optionally `primary_geolocation`), `boundary`, and `membership` (who may attend, a slug of the membership dimension, applied in the transaction that stores the event, so a refused one leaves no event, and before it is sent, as what it says of taking answers is read from it; without one, the creator's default event preset applies, and `false` applies nothing).
   """
   def create(options \\ []) do
     # the Federate act sends an event made here through `ap_publish_activity/4`; one made from an AP object is not built again: a C2S event goes out as the client's document (the act finds it stored, as `ap_object`), and an incoming one has a remote creator, so nothing is sent
@@ -588,7 +588,12 @@ defmodule Bonfire.Gatherings.Events do
              recipients_opts: [cc: opts[:cc], verb: verb]
            ),
          # after the policy is merged in, so `canAttend` goes beside the `canReply` and the others it holds
-         params = Map.update!(params, :object, &with_attendance/1) do
+         params =
+           Map.update!(
+             params,
+             :object,
+             &with_attendance(&1, Bonfire.Boundaries.Presets.membership_slug(event))
+           ) do
       ap_create_or_update(verb, params)
     end
   end
@@ -656,13 +661,15 @@ defmodule Bonfire.Gatherings.Events do
 
   # the `ActivityPub.Object` is carried in `extra_opts`, so the Federate act can tie it to the event (and over C2S, send it)
   def ap_receive_activity(creator, activity, %{data: %{}} = ap_object, extra_opts) do
-    ap_object = fill_attendance(ap_object)
+    {ap_object, membership} = fill_attendance(creator, ap_object)
 
     ap_receive_activity(
       creator,
       activity,
       ap_object.data,
-      Keyword.put_new(extra_opts, :ap_object, ap_object)
+      extra_opts
+      |> Keyword.put_new(:ap_object, ap_object)
+      |> Keyword.put(:membership, membership)
     )
   end
 
@@ -689,13 +696,13 @@ defmodule Bonfire.Gatherings.Events do
         # qualified, as a bare `update/3` is `Ecto.Query.update/3`, imported by `use Bonfire.Common.Repo`
         with {:ok, event} <-
                __MODULE__.update(creator, event, opts[:event_attrs], skip_federation: true) do
-          apply_remote_membership(creator, event, data, replace: true)
+          apply_attendance(creator, event, data, extra_opts[:membership], replace: true)
           {:ok, event}
         end
 
       _ ->
         with {:ok, event} <- create(opts) do
-          apply_remote_membership(creator, event, data)
+          apply_attendance(creator, event, data, extra_opts[:membership])
 
           # into the feeds of the categories it was tagged with, as far as the creator may `:tag` them (as `Bonfire.Social.APActivities` did for events)
           Bonfire.Common.Utils.maybe_apply(
@@ -724,75 +731,129 @@ defmodule Bonfire.Gatherings.Events do
     end
   end
 
-  # who may join (or ask to join) a remote event, from what its host says of it, as one preset ACL on the event: `everyone_may_join` or `everyone_may_request`. A local event's membership is not set here. An Update first lifts the join the event had, so a change of `joinMode` takes effect; `everyone_may_request` is not lifted, as a post's own boundary may carry it too
-  defp apply_remote_membership(creator, event, data, opts \\ []) do
-    if not Bonfire.Social.is_local?(creator) do
-      if opts[:replace],
-        do: Bonfire.Boundaries.Controlleds.do_remove_acls(event, [:everyone_may_join])
+  # who may join (or ask to join) an event that came in as an AP object, as a membership slug applied to it (`Bonfire.Boundaries.Dimensions`): for a remote event from what its host says of it; for one a local client posted, the slug `fill_attendance/2` settled on (none when the client's own `none` stands). An Update replaces the membership the event had, so a change of `joinMode` takes effect
+  defp apply_attendance(creator, event, data, local_slug, opts \\ []) do
+    local? = Bonfire.Social.is_local?(creator)
+    slug = if local?, do: local_slug, else: remote_membership_slug(data)
 
-      case remote_membership_acl(data) do
-        nil ->
-          :ok
-
-        acl ->
-          Bonfire.Boundaries.Controlleds.do_add_acls(event, Bonfire.Boundaries.Acls.get_id!(acl))
-      end
+    if slug do
+      Bonfire.Boundaries.Dimensions.apply_membership(event, slug,
+        skip_boundary_check: true,
+        # a client's public event carries the grant to ask (what the public boundary gives, and all that `on_request` is), which a default of invite only must take away for nobody to be let in or to ask
+        replace: opts[:replace] == true or (local? and slug == "invite_only")
+      )
     end
   end
 
-  # `joinMode` first (Mobilizon's: `free`, `restricted`, `external`; an absent one is read as `free`), else FEP-1cbd's `canAttend`; a value we do not know grants nothing
-  defp remote_membership_acl(%{"joinMode" => mode}) when is_binary(mode) and mode != "" do
+  # `joinMode` first (Mobilizon's: `free`, `restricted`, `external`; an absent one is read as `free`), else FEP-1cbd's `canAttend`; a value we do not know grants nothing (`invite_only`)
+  defp remote_membership_slug(%{"joinMode" => mode}) when is_binary(mode) and mode != "" do
     case mode do
-      "free" -> :everyone_may_join
-      "restricted" -> :everyone_may_request
-      _ -> nil
+      "free" -> "open"
+      "restricted" -> "on_request"
+      _ -> "invite_only"
     end
   end
 
-  defp remote_membership_acl(%{"interactionPolicy" => %{"canAttend" => %{} = can_attend}}) do
+  defp remote_membership_slug(%{"interactionPolicy" => %{"canAttend" => %{} = can_attend}}) do
     cond do
-      present?(can_attend["automaticApproval"]) -> :everyone_may_join
-      present?(can_attend["manualApproval"]) -> :everyone_may_request
-      true -> :everyone_may_join
+      present?(can_attend["automaticApproval"]) -> "open"
+      present?(can_attend["manualApproval"]) -> "on_request"
+      true -> "open"
     end
   end
 
-  defp remote_membership_acl(_), do: :everyone_may_join
+  defp remote_membership_slug(_), do: "open"
 
   defp present?(value), do: value not in [nil, "", []]
 
-  # An event a local client (C2S) posted says it takes answers, as a client usually leaves that out and other servers then read "no answers" (Mobilizon reads `joinMode`, FEP-1cbd software `interactionPolicy.canAttend`). Written to the stored AP object before the Federate act sends it, so a later fetch returns the same. Only what the client left out: its own `joinMode` and `canAttend` are kept.
-  defp fill_attendance(%{local: true, id: id, data: %{} = data} = ap_object) when is_binary(id) do
-    with filled when filled != data <- with_attendance(data),
+  # An event a local client (C2S) posted says how it takes answers, as a client usually leaves that out and other servers then read "no answers" (Mobilizon reads `joinMode`, FEP-1cbd software `interactionPolicy.canAttend`). Written to the stored AP object before the Federate act sends it, so a later fetch returns the same. Returns the object and the membership slug the event is to be given (nil for none).
+  #
+  # What the client said of it decides, else the default event preset of the person posting: a client that sends `joinMode: "none"`, or no `joinMode` and no `canAttend`, gets the preset's membership and what it says on the wire; with no such preset, the client's `none` stands (and no one may attend). A `joinMode` or `canAttend` the client did set is kept, and the event gets the membership it asks for. An `externalParticipationUrl` makes it `external`, with no membership.
+  # TODO: let a client's explicit joinMode/canAttend override the account's default
+  defp fill_attendance(creator, %{local: true, id: id, data: %{} = data} = ap_object)
+       when is_binary(id) do
+    {filled, slug} = attendance_of(creator, data)
+
+    with true <- filled != data,
          {:ok, %{data: stored}} <- ActivityPub.Object.update_existing(id, %{data: filled}) do
-      Map.put(ap_object, :data, stored)
+      {Map.put(ap_object, :data, stored), slug}
     else
-      _ -> ap_object
+      _ -> {ap_object, slug}
     end
   end
 
-  defp fill_attendance(ap_object), do: ap_object
+  defp fill_attendance(_creator, ap_object), do: {ap_object, nil}
 
-  @doc "An event document (the map of an AP `Event`) with how it takes answers, where it says nothing of it: `joinMode`, and who may attend as `interactionPolicy.canAttend`, beside what the policy already holds (eg. `canReply`). An event that sends people elsewhere to answer is `external`, and states no `canAttend`."
-  def with_attendance(%{"externalParticipationUrl" => url} = data) when url not in [nil, ""],
-    do: Map.put_new(data, "joinMode", "external")
+  defp attendance_of(_creator, %{"externalParticipationUrl" => url} = data)
+       when url not in [nil, ""],
+       do: {with_attendance(data, nil), nil}
 
-  def with_attendance(data) do
-    can_attend = can_attend_for(data)
+  defp attendance_of(creator, data) do
+    if data["joinMode"] in [nil, "none"] and
+         not present?(get_in(data, ["interactionPolicy", "canAttend"])) do
+      # their settings as they are now, which the poster may not have loaded with them
+      creator = repo().maybe_preload(creator, :settings, force: true)
+
+      case Bonfire.Gatherings.EventPresets.explicit_key(current_user: creator) do
+        nil ->
+          {Map.put_new(data, "joinMode", "none"), nil}
+
+        key ->
+          slug = Bonfire.Gatherings.EventPresets.get(key).membership
+          {data |> Map.delete("joinMode") |> with_attendance(slug), slug}
+      end
+    else
+      slug = remote_membership_slug(data)
+      {with_attendance(data, slug), slug}
+    end
+  end
+
+  @doc """
+  An event document (the map of an AP `Event`) with how it takes answers, where it says nothing of it, from who may attend it (a slug of the membership dimension, as `Bonfire.Boundaries.Presets.membership_slug/1` reads it off an event): `joinMode`, and who may attend as `interactionPolicy.canAttend`, beside what the policy already holds (eg. `canReply`).
+
+  - `open`: `free`, with the event's audience approved automatically.
+  - `on_request`: `restricted`, with the event's audience approved manually.
+  - `invite_only`: `invite`, with no one approved.
+  - `local:members`: `invite`, with only the event's author (`attributedTo`) approved: people of other instances are not let in, and there is no way to name only the people of this instance on the wire.
+
+  An event that sends people elsewhere to answer is `external`, and states no `canAttend`, whatever its slug.
+  """
+  def with_attendance(%{"externalParticipationUrl" => url} = data, _slug)
+      when url not in [nil, ""],
+      do: Map.put_new(data, "joinMode", "external")
+
+  def with_attendance(data, slug) do
+    {join_mode, can_attend} = attendance_fields(slug, data)
 
     data
-    |> Map.put_new("joinMode", "free")
+    |> Map.put_new("joinMode", join_mode)
     |> Map.update("interactionPolicy", %{"canAttend" => can_attend}, fn
       %{} = policy -> Map.put_new(policy, "canAttend", can_attend)
       other -> other
     end)
   end
 
-  # anyone the event is addressed to may attend without approval (so everyone only for a public event); an event that names no one is read as public
-  defp can_attend_for(data) do
+  defp attendance_fields("open", data), do: {"free", %{"automaticApproval" => audience(data)}}
+
+  defp attendance_fields("on_request", data),
+    do: {"restricted", %{"manualApproval" => audience(data)}}
+
+  # people elsewhere are not let in, and FEP-1cbd has no way to name only the people of this instance, so only the author is approved
+  defp attendance_fields("local:members", data),
+    do: {"invite", %{"automaticApproval" => author(data)}}
+
+  defp attendance_fields(_invite_only, _data), do: {"invite", %{}}
+
+  # the AP id of who made the event
+  defp author(%{"attributedTo" => %{"id" => id}}) when is_binary(id), do: [id]
+  defp author(%{"attributedTo" => id}) when is_binary(id), do: [id]
+  defp author(_data), do: []
+
+  # who the event is addressed to (so everyone only for a public event); an event that names no one is read as public
+  defp audience(data) do
     case Enum.uniq(List.wrap(data["to"]) ++ List.wrap(data["cc"])) do
-      [] -> @can_attend_public
-      audience -> %{"automaticApproval" => audience}
+      [] -> [@public_uri]
+      audience -> audience
     end
   end
 
@@ -832,6 +893,8 @@ defmodule Bonfire.Gatherings.Events do
       current_user: creator,
       boundary: boundary,
       to_circles: to_circles,
+      # who may attend is settled after the event is made, from what the AP object says of it (`apply_attendance/5`), not from the creator's default
+      membership: false,
       category_mirrors: category_mirrors,
       event_attrs:
         ap_event_attrs(
