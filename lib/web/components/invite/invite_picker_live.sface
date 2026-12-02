@@ -1,0 +1,19 @@
+<div id={@id} data-role="invite_picker" class="flex flex-col">
+  <StatefulComponent
+    module={maybe_component(Bonfire.UI.Me.ContactPickerLive, @__context__)}
+    id={"#{@id}_contacts"}
+    title={l("Invite people")}
+    submit_label={l("Send invitations")}
+    search_placeholder={l("Search people or your circles...")}
+    empty_search_text={l("Search for people to invite")}
+    selected_recipients={@picked}
+    toggle_event="toggle"
+    toggle_target={@myself}
+    show_submit={!@for_composer}
+    submit_event="Bonfire.Gatherings:invite"
+    submit_values={%{event: id(@object)}}
+    back_event={nil}
+    load_more_handler={nil}
+    show_circles
+  />
+</div>

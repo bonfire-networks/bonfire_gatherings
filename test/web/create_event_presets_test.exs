@@ -196,6 +196,55 @@ defmodule Bonfire.Gatherings.Web.CreateEventPresetsTest do
     end
   end
 
+  describe "the New event button on /events" do
+    test "opens the event composer, not the plain post one", %{user: user, account: account} do
+      conn(user: user, account: account)
+      |> visit("/events")
+      |> wait_async()
+      |> unwrap(fn view ->
+        composer = Bonfire.UI.Common.Testing.Helpers.composer_view(view)
+
+        # the button's own click, with whatever it pushes
+        view |> element("#events_header_new") |> render_click()
+
+        assert has_element?(composer, "#composer_type_policy_trigger")
+        assert has_element?(composer, "input[name=starts_at]")
+        Phoenix.LiveViewTest.render(view)
+      end)
+    end
+
+    test "opens the event composer after the post composer was opened on the page", %{
+      user: user,
+      account: account
+    } do
+      conn(user: user, account: account)
+      |> visit("/events")
+      |> wait_async()
+      |> unwrap(fn view ->
+        composer = Bonfire.UI.Common.Testing.Helpers.composer_view(view)
+
+        composer
+        |> Phoenix.LiveViewTest.with_target("#smart_input")
+        |> render_click("Bonfire.UI.Common.SmartInput:select_smart_input", %{
+          "opts" => Jason.encode!(%{open: true})
+        })
+
+        refute has_element?(composer, "input[name=starts_at]")
+
+        view |> element("#events_header_new") |> render_click()
+
+        assert has_element?(composer, "#composer_type_policy_trigger")
+        assert has_element?(composer, "input[name=starts_at]")
+        Phoenix.LiveViewTest.render(view)
+      end)
+    end
+
+    test "a type given as text resolves to the composer that declares it" do
+      assert Bonfire.UI.Common.SmartInput.LiveHandler.active_smart_input_component(nil, "event") ==
+               Bonfire.Gatherings.Web.CreateEventLive
+    end
+  end
+
   describe "the boundary modal's Who can attend section" do
     test "lists the attendance choices, starts on the preset's, and a choice is kept", %{
       user: user,

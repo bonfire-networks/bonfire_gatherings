@@ -1,0 +1,44 @@
+<div data-role="event_invite" class="flex flex-col gap-1.5">
+  <span class="type-meta font-medium text-base-content">
+    {l("Invite people")} <span class="font-normal text-muted">{l("(optional)")}</span>
+  </span>
+  <input
+    :for={id <- ids(picks(@smart_input_opts), "user")}
+    type="hidden"
+    name="invite_ids[]"
+    value={id}
+  />
+  <input
+    :for={id <- ids(picks(@smart_input_opts), "circle")}
+    type="hidden"
+    name="invite_circle_ids[]"
+    value={id}
+  />
+  <div
+    :if={picks(@smart_input_opts) != []}
+    data-role="event_invite_picks"
+    class="flex flex-wrap gap-1.5"
+  >
+    <span :for={pick <- picks(@smart_input_opts)} class="badge badge-primary badge-sm">{elem(pick, 1)}</span>
+  </div>
+  <Bonfire.UI.Common.OpenModalLive
+    id="event_invite_picker_modal"
+    title_text={l("Invite people")}
+    open_btn_aria_label={l("Invite people")}
+    open_btn_wrapper_class="btn btn-sm btn-outline border-divider self-start"
+    no_actions
+    modal_assigns={[
+      modal_component: Bonfire.Gatherings.Web.InvitePickerLive,
+      modal_component_stateful?: true,
+      for_composer: true,
+      initial: picks(@smart_input_opts)
+    ]}
+  >
+    <:open_btn>
+      <span class="flex items-center gap-2">
+        <#Icon iconify="ph:user-plus-duotone" class="size-4" />
+        {l("Add people")}
+      </span>
+    </:open_btn>
+  </Bonfire.UI.Common.OpenModalLive>
+</div>

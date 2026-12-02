@@ -1,0 +1,26 @@
+<div
+  :if={may_invite?(@__context__, @object, @object_boundary)}
+  data-role="invite_action"
+  data-in={@in_menu}
+  class="w-full"
+>
+  <Bonfire.UI.Common.OpenModalLive
+    id={deterministic_dom_id(__MODULE__, id(@object), @in_menu, @parent_id)}
+    title_text={l("Invite people")}
+    open_btn_aria_label={l("Invite")}
+    open_btn_wrapper_class="flex w-full py-2 px-3 gap-2 transition-interactive focus-ring"
+    no_actions
+    modal_assigns={[
+      modal_component: Bonfire.Gatherings.Web.InvitePickerLive,
+      modal_component_stateful?: true,
+      object: @object
+    ]}
+  >
+    <:open_btn>
+      <span class="flex items-center gap-2">
+        <#Icon iconify="ph:user-plus-duotone" class="size-4.5" />
+        <span class="text-sm">{l("Invite")}</span>
+      </span>
+    </:open_btn>
+  </Bonfire.UI.Common.OpenModalLive>
+</div>

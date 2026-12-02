@@ -8,19 +8,21 @@ defmodule Bonfire.Gatherings.RSVPs do
   alias Bonfire.Data.Edges.Edge
   alias Bonfire.Data.Edges.EdgeTotal
   alias Bonfire.Gatherings.Event
-  alias Bonfire.Gatherings.RSVP.{Going, Interested, NotGoing}
+  alias Bonfire.Gatherings.RSVP.{Going, Interested, Invited, NotGoing}
+  alias Bonfire.Gatherings.WhoCanInvite
   alias Bonfire.Social.Activities
   alias Bonfire.Social.Edges
   alias Bonfire.Social.Requests
 
-  @schemas %{going: Going, interested: Interested, not_going: NotGoing}
-  @answers Map.keys(@schemas)
+  @schemas %{going: Going, interested: Interested, not_going: NotGoing, invited: Invited}
+  # what a person answers: an invitation is not one, though it is kept in the same one-per-person-and-event slot, so an answer replaces it
+  @answers [:going, :interested, :not_going]
 
-  # the activity's verb: an answer is a way of joining the event, and what it says (going, interested, not going) is read from its edge's table
+  # the activity's verb: an answer is a way of joining the event, and what it says (going, interested, not going, invited) is read from its edge's table
   @verb :join
 
-  @doc "The schemas of the answers."
-  def possible_answers, do: [Going, Interested, NotGoing]
+  @doc "The schemas an edge between a person and an event can have (the answers, and the invitation): at most one of them per person and event."
+  def possible_answers, do: [Going, Interested, NotGoing, Invited]
 
   @doc """
   Records the person's answer to the event, in place of any earlier one.
@@ -89,6 +91,150 @@ defmodule Bonfire.Gatherings.RSVPs do
       Bonfire.Social.is_local?(event) and
         (id(decider) == e(event, :created, :creator_id, nil) or
            Bonfire.Boundaries.can?(decider, :mediate, event))
+
+  @doc """
+  Invites the person to the event, as `inviter`, and tells them. Returns `{:ok, invited}` (an `Invited` with its `edge`: the invited person is the edge's subject, and the inviter the subject of its activity), or `{:ok, answer}` with their answer when they have answered already, in which case nothing is done. Inviting again is the same one invitation.
+
+  The inviter must be able to read the event, and not be the invitee. Then it depends on the event:
+    * An event hosted here that only invited people may attend (membership `invite_only`): the inviter must hold `:invite` on it (its creator always does), or the invitation is refused. The invitee is granted `:see`, `:read` and `:join` on the event's own ACL, and `:invite` too as the event's `Bonfire.Gatherings.WhoCanInvite` level says: not at all for `organisers`, only when the inviter is the organiser or holds `:administer` or `:mediate` on the event for `one_level`, always for `chain`.
+    * Any other event: a nudge. It is recorded and told, and nothing is granted, as the invitee could read and answer already. Someone who cannot read the event is refused (an error naming them), as there is nothing to nudge them to.
+
+  The person's answer replaces the invitation. It is not counted. A new invitation to someone on another instance is sent on, once stored (`Bonfire.Gatherings.RSVPs.Federation`, verb `:invite`), unless `skip_federation: true`; one to a person here is not.
+  """
+  def invite(inviter, invitee, event, opts \\ [])
+
+  def invite(%{} = inviter, %{} = invitee, %{} = event, opts) do
+    event = repo().maybe_preload(event, created: [creator: [character: :peered]])
+    inviter = repo().maybe_preload(inviter, character: [:peered])
+    invitee = repo().maybe_preload(invitee, character: [:peered])
+
+    invite_only? = invite_only_here?(event)
+
+    cond do
+      id(inviter) == id(invitee) ->
+        error(l("Sorry, you cannot invite yourself"))
+
+      not Bonfire.Boundaries.can?(inviter, :read, event) ->
+        error(l("Sorry, you cannot invite people to this event"))
+
+      invite_only? and not may_invite?(inviter, event) ->
+        error(l("Sorry, you may not invite people to this event"))
+
+      # an invitation that grants access is how they come to read it, so only another one needs them to be able to already
+      not (invite_only? and may_invite?(inviter, event)) and
+          not Bonfire.Boundaries.can?(invitee, :read, event) ->
+        error(l("Sorry, %{name} cannot see this event", name: invitee_name(invitee)))
+
+      true ->
+        do_invite(inviter, invitee, event, opts)
+    end
+  end
+
+  def invite(_inviter, _invitee, _event, _opts),
+    do: error(l("Sorry, you cannot invite people to this event"))
+
+  @doc "Whether an invitation from the person to the event grants the invitee access (the event is hosted here, only invited people may attend it, and the person may invite), as opposed to being a nudge."
+  def grants_invitation?(%{} = inviter, %{} = event),
+    do: invite_only_here?(event) and may_invite?(inviter, event)
+
+  def grants_invitation?(_inviter, _event), do: false
+
+  defp invitee_name(invitee),
+    do:
+      e(invitee, :profile, :name, nil) || e(invitee, :character, :username, nil) ||
+        l("this person")
+
+  defp invite_only_here?(event),
+    do:
+      Bonfire.Social.is_local?(event) and
+        Bonfire.Boundaries.Presets.membership_slug(event) == "invite_only"
+
+  defp may_invite?(inviter, event),
+    do: organiser?(inviter, event) or Bonfire.Boundaries.can?(inviter, :invite, event) == true
+
+  defp organiser?(person, event),
+    do: id(person) != nil and id(person) == e(event, :created, :creator_id, nil)
+
+  defp do_invite(inviter, invitee, event, opts) do
+    invited_id = answer_table_id(:invited)
+
+    case existing_edge(invitee, event) do
+      %{table_id: table_id} = edge when table_id != invited_id ->
+        {:ok, answer_struct(edge)}
+
+      existing ->
+        with {:ok, result} = ok <-
+               repo().transact_with(fn ->
+                 if grants_invitation?(inviter, event), do: grant_invitee(inviter, invitee, event)
+
+                 if existing,
+                   do: {:ok, answer_struct(existing)},
+                   else: insert_invited(inviter, invitee, event, opts)
+               end) do
+          # sent once the invitation is stored, and only a new one, to an invitee elsewhere
+          if is_nil(existing) and !opts[:skip_federation] and
+               not Bonfire.Social.is_local?(invitee),
+             do:
+               Bonfire.Social.maybe_federate(inviter, :invite, result, nil,
+                 federation_module: Bonfire.Gatherings.RSVPs.Federation,
+                 event: event,
+                 invitee: invitee
+               )
+
+          ok
+        end
+    end
+  end
+
+  defp grant_invitee(inviter, invitee, event) do
+    with {:ok, acl} <-
+           Bonfire.Boundaries.Acls.get_or_create_object_custom_acl(event,
+             skip_boundary_check: true
+           ) do
+      # `:see` too, as the event is listed (in notifications, say) only for those who may see it
+      verbs =
+        [:see, :read, :join] ++ if invitee_may_invite?(inviter, event), do: [:invite], else: []
+
+      for verb <- verbs,
+          do:
+            Bonfire.Boundaries.Grants.grant(id(invitee), uid!(acl), verb, true,
+              skip_boundary_check: true
+            )
+    end
+  end
+
+  defp invitee_may_invite?(inviter, event) do
+    case WhoCanInvite.get(event) do
+      "chain" ->
+        true
+
+      "one_level" ->
+        organiser?(inviter, event) or
+          Bonfire.Boundaries.can?(inviter, :administer, event) == true or
+          Bonfire.Boundaries.can?(inviter, :mediate, event) == true
+
+      _ ->
+        false
+    end
+  end
+
+  defp insert_invited(inviter, invitee, event, opts) do
+    Edges.insert_and_publish(
+      Invited,
+      invitee,
+      @verb,
+      event,
+      Keyword.merge(opts,
+        boundary: "mentions",
+        activity_subject: inviter,
+        # the invitee reads it and is told, and the event's creator is not told of whom someone else invites
+        to_circles: [id(invitee)],
+        to_feeds: [notifications: [id(invitee)]],
+        notify_creator: false,
+        skip_federation: true
+      )
+    )
+  end
 
   defp join_verb, do: Bonfire.Boundaries.Verbs.get_id!(:join)
 
@@ -302,7 +448,7 @@ defmodule Bonfire.Gatherings.RSVPs do
   Only the person's own answer is touched, so no boundary is checked. Nothing is federated: this is for an answer that was itself received over ActivityPub, being withdrawn.
   """
   def remove(%{} = user, %{} = event) do
-    case existing_edge(user, event) do
+    case answers_query(user, event) |> repo().one() do
       nil ->
         {:ok, nil}
 
@@ -313,26 +459,36 @@ defmodule Bonfire.Gatherings.RSVPs do
     end
   end
 
-  # the edge and the activity both go, so the organiser keeps only the notification of the latest answer
+  # the edge and the activity both go (the activity has the edge's id), so the organiser keeps only the notification of the latest answer. The activity of an invitation is by the inviter, who may have sent others to the same event, so it is found by its id and not by its subject
   defp delete_answer(user, event) do
-    answers_query(user, event) |> repo().delete_many()
+    edge_ids = existing_edges_query(user, event) |> select([e], e.id) |> repo().all()
 
-    Activities.delete_by_subject_verb_object(user, @verb, event)
+    from(e in Edge, where: e.id in ^edge_ids) |> repo().delete_many()
+
+    Enum.each(edge_ids, &Activities.delete(&1, skip_boundary_check: true))
   end
 
-  defp existing_edge(user, event), do: answers_query(user, event) |> repo().one()
+  # the person's answer or invitation to the event, the one they have
+  defp existing_edge(user, event), do: existing_edges_query(user, event) |> repo().one()
 
-  defp answers_query(user, events) do
+  defp existing_edges_query(user, events),
+    do: answers_query(user, events, [Invited.__pointers__(:table_id) | table_ids()])
+
+  defp answers_query(user, events, table_ids \\ table_ids()) do
     from(e in Edge,
       where:
         e.subject_id == ^id(user) and e.object_id in ^Enum.map(List.wrap(events), &id/1) and
-          e.table_id in ^table_ids()
+          e.table_id in ^table_ids
     )
   end
 
   # what inserting the answer returns: the answer's struct with its edge
-  defp answer_struct(%{table_id: table_id, id: id} = edge),
-    do: struct(Map.fetch!(@schemas, answer_of(table_id)), id: id, edge: edge)
+  defp answer_struct(%{table_id: table_id, id: id} = edge) do
+    {_, schema} =
+      Enum.find(@schemas, fn {_, schema} -> schema.__pointers__(:table_id) == table_id end)
+
+    struct(schema, id: id, edge: edge)
+  end
 
   @doc "The person's answer to the event: `:going`, `:interested`, `:not_going`, or nil."
   def my_answer(%{} = user, %{} = event), do: my_answers(user, [event]) |> Map.get(id(event))

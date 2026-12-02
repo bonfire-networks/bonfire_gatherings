@@ -48,6 +48,23 @@ defmodule Bonfire.Gatherings.Web.RsvpNotificationsTest do
     end
   end
 
+  test "the invitee's notifications say who invited them to the event", %{
+    conn: _organiser_conn,
+    event: event
+  } do
+    inviter = fake_user!(fake_account!())
+    account = fake_account!()
+    invitee = fake_user!(account)
+    assert {:ok, _} = RSVPs.invite(inviter, invitee, event)
+
+    conn(user: invitee, account: account)
+    |> visit("/notifications")
+    |> wait_async()
+    |> assert_has("[data-id=feed] article", text: inviter.profile.name)
+    |> assert_has("[data-id=feed] article", text: "invited you to")
+    |> assert_has("[data-id=feed] article", text: "Harvest Supper")
+  end
+
   test "control: without the declared mapping from the answer's edge to its wording, the page does not say it",
        %{
          conn: conn,

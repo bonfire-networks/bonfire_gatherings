@@ -4,6 +4,7 @@ defmodule Bonfire.Gatherings.Acts.Membership do
 
   Epic Options:
     * `:membership` - the slug to apply; without one, the default event preset of the person who makes the event (`Bonfire.Gatherings.EventPresets.default_key/1`: their setting, else the one that follows their default post boundary). `false` applies nothing: for an event whose attendance is settled by the caller (one that came in as an AP object).
+    * `:who_can_invite` - for an `invite_only` event made here, who may invite people to it (a level of `Bonfire.Gatherings.WhoCanInvite`); without one, the setting of the person who makes the event. The creator is given `:invite` on such an event.
     * `:current_user` - the person who makes the event, who may configure it.
 
   Act Options:
@@ -56,7 +57,8 @@ defmodule Bonfire.Gatherings.Acts.Membership do
              slug,
              Keyword.put(opts, :replace, false)
            ),
-         :ok <- maybe_grant_audience(event, slug, opts) do
+         :ok <- maybe_grant_audience(event, slug, opts),
+         :ok <- maybe_set_up_invitations(event, slug, options) do
       epic
     else
       other ->
@@ -69,4 +71,14 @@ defmodule Bonfire.Gatherings.Acts.Membership do
     do: Bonfire.Boundaries.Dimensions.grant_to_audience(event, :join, opts)
 
   defp maybe_grant_audience(_event, _slug, _opts), do: :ok
+
+  defp maybe_set_up_invitations(event, "invite_only", options),
+    do:
+      Bonfire.Gatherings.WhoCanInvite.set_up(
+        event,
+        options[:current_user],
+        options[:who_can_invite]
+      )
+
+  defp maybe_set_up_invitations(_event, _slug, _options), do: :ok
 end

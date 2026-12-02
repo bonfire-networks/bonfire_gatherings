@@ -92,13 +92,23 @@ defmodule Bonfire.Gatherings.EventPresets do
 
     selected = matching && get(matching)
 
+    # who can invite matters only where people are invited: an invite-only event
+    who_can_invite =
+      if membership == "invite_only",
+        do: who_can_invite_for(e(smart_input_opts, :type_policy_who_can_invite, nil), context)
+
     %{
       label: l("Who can see and attend"),
       icon: (selected && selected.icon) || @custom_icon,
       selected_label: (selected && selected.label) || l("Custom"),
       description: l("Choose who can see the event and who can attend it."),
       to_boundaries: to_boundaries,
-      fields: %{"policy_choice" => matching || key, "policy_membership" => membership},
+      fields:
+        %{"policy_choice" => matching || key, "policy_membership" => membership}
+        |> then(
+          &if(who_can_invite, do: Map.put(&1, "policy_who_can_invite", who_can_invite), else: &1)
+        ),
+      extra_sections: if(who_can_invite, do: [who_can_invite_section(who_can_invite)], else: []),
       options:
         for key <- keys(), preset = get(key) do
           %{
@@ -130,12 +140,57 @@ defmodule Bonfire.Gatherings.EventPresets do
   defp invite_only_fits?("invite_only", visibility), do: visibility not in ["public", "local"]
   defp invite_only_fits?(_slug, _visibility), do: true
 
+  # the levels are `Bonfire.Gatherings.WhoCanInvite`'s; the form starts on the person's default one
+  defp who_can_invite_for(slug, context),
+    do:
+      Bonfire.Gatherings.WhoCanInvite.cast(slug) ||
+        Bonfire.Gatherings.WhoCanInvite.default(current_user(context))
+
+  defp who_can_invite_section(chosen) do
+    %{
+      id: "who_can_invite",
+      title: l("Who can invite"),
+      options: [
+        %{
+          id: "organisers",
+          label: l("Only organisers"),
+          description: l("Only you and the other organisers can invite people."),
+          selected?: chosen == "organisers"
+        },
+        %{
+          id: "one_level",
+          label: l("Organisers and the people they invite"),
+          description:
+            l("People you invite can invite others too, but those they invite cannot."),
+          selected?: chosen == "one_level"
+        },
+        %{
+          id: "chain",
+          label: l("Anyone invited"),
+          description:
+            l(
+              "Everyone invited can invite others, who can invite others in turn: you do not control who gets invited."
+            ),
+          selected?: chosen == "chain"
+        }
+      ]
+    }
+  end
+
   @doc "What choosing in the dropdown (`%{\"id\" => preset key}`) or in the section (`%{\"choice\" => membership slug}`) sets, as `{:ok, boundary to hold (nil to keep the current one), new smart_input_opts entries}`."
   def choose(params, smart_input_opts, context)
 
   def choose(%{"id" => key}, _smart_input_opts, _context) do
     if preset = get(key),
-      do: {:ok, to_boundaries(preset), %{type_policy_choice: key, type_policy_membership: nil}},
+      do:
+        {:ok, to_boundaries(preset),
+         %{type_policy_choice: key, type_policy_membership: nil, type_policy_who_can_invite: nil}},
+      else: :error
+  end
+
+  def choose(%{"section" => "who_can_invite", "choice" => slug}, _smart_input_opts, _context) do
+    if Bonfire.Gatherings.WhoCanInvite.level?(slug),
+      do: {:ok, nil, %{type_policy_who_can_invite: slug}},
       else: :error
   end
 

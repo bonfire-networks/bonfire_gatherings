@@ -104,6 +104,8 @@
             />
           </label>
         </div>
+
+        <Bonfire.Gatherings.Web.InviteFieldLive smart_input_opts={@smart_input_opts} />
       </div>
     </Bonfire.UI.Common.InputControlsLive>
   </Form>

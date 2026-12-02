@@ -594,7 +594,7 @@ defmodule Bonfire.Gatherings.Events do
              :object,
              &with_attendance(&1, Bonfire.Boundaries.Presets.membership_slug(event))
            ) do
-      ap_create_or_update(verb, params)
+      ap_create_or_update(verb, params, Keyword.take(opts, [:skip_delivery]))
     end
   end
 
@@ -604,10 +604,10 @@ defmodule Bonfire.Gatherings.Events do
 
   defp ap_event_id(_verb, event), do: URIs.canonical_url(event)
 
-  defp ap_create_or_update(verb, params) when verb in [:edit, :update],
-    do: ActivityPub.update(params)
+  defp ap_create_or_update(verb, params, opts) when verb in [:edit, :update],
+    do: ActivityPub.update(params, opts)
 
-  defp ap_create_or_update(_verb, params), do: ActivityPub.create(params)
+  defp ap_create_or_update(_verb, params, opts), do: ActivityPub.create(params, opts)
 
   # what the event adds to the post-like object: the fields `ap_event_attrs/5` reads back
   defp ap_event_fields(event) do
@@ -737,11 +737,17 @@ defmodule Bonfire.Gatherings.Events do
     slug = if local?, do: local_slug, else: remote_membership_slug(data)
 
     if slug do
-      Bonfire.Boundaries.Dimensions.apply_membership(event, slug,
-        skip_boundary_check: true,
-        # a client's public event carries the grant to ask (what the public boundary gives, and all that `on_request` is), which a default of invite only must take away for nobody to be let in or to ask
-        replace: opts[:replace] == true or (local? and slug == "invite_only")
-      )
+      with :ok <-
+             Bonfire.Boundaries.Dimensions.apply_membership(event, slug,
+               skip_boundary_check: true,
+               # a client's public event carries the grant to ask (what the public boundary gives, and all that `on_request` is), which a default of invite only must take away for nobody to be let in or to ask
+               replace: opts[:replace] == true or (local? and slug == "invite_only")
+             ) do
+        # a local client's invite-only event takes the poster's default of who can invite, as one made in the composer does
+        if local? and slug == "invite_only",
+          do: Bonfire.Gatherings.WhoCanInvite.set_up(event, creator),
+          else: :ok
+      end
     end
   end
 

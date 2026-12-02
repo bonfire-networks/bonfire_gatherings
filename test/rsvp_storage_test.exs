@@ -56,6 +56,22 @@ defmodule Bonfire.Gatherings.RSVPStorageTest do
     assert_raise Ecto.ConstraintError, ~r/unique/i, fn -> answer(Interested, me, event) end
   end
 
+  test "an invitation is the fourth type the database keeps to one per person and event, and counts in neither" do
+    me = fake_user!(fake_account!())
+    event = event!(me)
+
+    assert {:ok, _} = answer(Bonfire.Gatherings.RSVP.Invited, me, event)
+    assert {0, 0} = counts(event)
+    assert_raise Ecto.ConstraintError, ~r/unique/i, fn -> answer(Going, me, event) end
+
+    other = fake_user!(fake_account!())
+    assert {:ok, _} = answer(Going, other, event)
+
+    assert_raise Ecto.ConstraintError, ~r/unique/i, fn ->
+      answer(Bonfire.Gatherings.RSVP.Invited, other, event)
+    end
+  end
+
   test "going by one person and interested by another count 1 and 1" do
     me = fake_user!(fake_account!())
     other = fake_user!(fake_account!())

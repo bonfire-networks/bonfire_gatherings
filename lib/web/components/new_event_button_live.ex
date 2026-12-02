@@ -7,6 +7,6 @@ defmodule Bonfire.Gatherings.Web.NewEventButtonLive do
     # require Bonfire.Common.Settings
     # Bonfire.Common.Settings.get([Bonfire.Gatherings.Events, :local_creation], false, :instance) == true
     require Bonfire.Common.Config
-    Bonfire.Common.Config.get([Bonfire.Gatherings.Events, :local_creation], false) == true
+    Bonfire.Common.Config.get([Bonfire.Gatherings.Events, :local_creation], true) == true
   end
 end

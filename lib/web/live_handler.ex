@@ -64,6 +64,97 @@ defmodule Bonfire.Gatherings.LiveHandler do
     end
   end
 
+  # from the invite picker (`Bonfire.Gatherings.Web.InvitePickerLive`): the people picked, and the members of the circles picked (only those the inviter may see), each invited with `RSVPs.invite/4`, which refuses where the inviter may not
+  def handle_event("invite", %{"event" => event_id} = params, socket) do
+    current_user = current_user_required!(socket)
+
+    with {:ok, event} <- Bonfire.Common.Needles.get(event_id, current_user: current_user),
+         {invited, failures} when invited > 0 or failures != [] <-
+           invite_all(current_user, event, params) do
+      socket =
+        if invited > 0, do: assign_flash(socket, :info, invited_text(invited)), else: socket
+
+      {:noreply, flash_failures(socket, failures)}
+    else
+      {0, []} ->
+        {:noreply, assign_error(socket, l("Pick who to invite"))}
+
+      other ->
+        error(other, "Could not find the event to invite to")
+        {:noreply, assign_error(socket, l("Could not invite them"))}
+    end
+  end
+
+  # invites the people picked, and the members of the circles picked, one by one: `{how many were invited, [{name, reason}] for those who could not be}`
+  defp invite_all(current_user, event, params) do
+    {invitees, unavailable} = invitees(current_user, params)
+
+    results =
+      for invitee <- invitees do
+        {invitee, RSVPs.invite(current_user, invitee, event, [])}
+      end
+
+    {Enum.count(results, &match?({_, {:ok, _}}, &1)),
+     for({invitee, {:error, reason}} <- results, do: {invitee_name(invitee), error_text(reason)}) ++
+       for(_id <- unavailable, do: {l("someone"), l("not available")})}
+  end
+
+  defp invitee_name(invitee),
+    do: e(invitee, :profile, :name, nil) || e(invitee, :character, :username, nil) || l("someone")
+
+  defp error_text(reason) when is_binary(reason), do: reason
+  defp error_text(_reason), do: l("not possible")
+
+  defp invited_text(invited),
+    do: lp("%{count} person invited", "%{count} people invited", invited, count: invited)
+
+  defp flash_failures(socket, []), do: socket
+
+  defp flash_failures(socket, failures) do
+    assign_error(
+      socket,
+      l("Could not invite %{people}",
+        people: Enum.map_join(failures, ", ", fn {name, reason} -> "#{name} (#{reason})" end)
+      )
+    )
+  end
+
+  # the contact picker sends the ids picked comma-separated
+  defp ids_param(ids) when is_binary(ids), do: String.split(ids, ",", trim: true)
+  defp ids_param(ids), do: List.wrap(ids)
+
+  # the picked people and the members of the picked circles, once each, without the inviter: `{people loaded, ids of those that could not be}`
+  defp invitees(current_user, params) do
+    circle_members =
+      for circle_id <- ids_param(params["circles"] || params["invite_circle_ids"]),
+          circle_id != "",
+          member <-
+            Bonfire.Boundaries.Circles.list_members(circle_id,
+              current_user: current_user,
+              paginate: false
+            )
+            |> List.wrap(),
+          do: member.subject_id
+
+    (ids_param(params["people"] || params["invite_ids"]) ++ circle_members)
+    |> Enum.reject(&(&1 in [nil, "", id(current_user)]))
+    |> Enum.uniq()
+    |> case do
+      [] ->
+        {[], []}
+
+      ids ->
+        # the character's peered tells a remote invitee from a local one
+        loaded =
+          ids
+          |> Bonfire.Common.Needles.list!(current_user: current_user)
+          |> repo().maybe_preload([:profile, character: [:peered]])
+
+        # someone the inviter may not see (one who blocked them, say) is not loaded
+        {loaded, ids -- Enum.map(loaded, &id/1)}
+    end
+  end
+
   @doc "Batch preload for the RSVP blocks on a page (one per event shown as the page's main object): the viewer's answer for all of them in one query, the counts for all in one query, and, only for the main object's own organiser, the list of answers."
   def update_many(assigns_sockets, opts \\ []) do
     update_many_async(
@@ -190,16 +281,23 @@ defmodule Bonfire.Gatherings.LiveHandler do
              to_circles: to_circles,
              verb_grants: verb_grants,
              context_id: e(params, "context_id", nil),
-             membership: attendance_slug(params, current_user)
+             membership: attendance_slug(params, current_user),
+             # who may invite people to it, if it is invite only: the form's `policy_who_can_invite`, else the person's default
+             who_can_invite:
+               Bonfire.Gatherings.WhoCanInvite.cast(e(params, "policy_who_can_invite", nil))
            ) do
       # |> drop_place_on_error(place) do
+      # the people picked in the form are invited once the event exists (its grants are in place), and those who cannot be are told, without failing the event
+      {invited, failures} = invite_all(current_user, event, params)
+
       {:noreply,
        socket
        |> Bonfire.UI.Common.SmartInput.LiveHandler.reset_input()
        |> assign_flash(
          :info,
-         "<span>#{l("Posted!")}</span> <a href='#{path(event)}' target='_top' class='ml-2 link link-hover font-medium text-primary'>#{l("Show")} →</a>"
-       )}
+         "<span>#{l("Posted!")}#{if invited > 0, do: " " <> invited_text(invited)}</span> <a href='#{path(event)}' target='_top' class='ml-2 link link-hover font-medium text-primary'>#{l("Show")} →</a>"
+       )
+       |> flash_failures(failures)}
     else
       {:error, message} when is_binary(message) ->
         {:noreply, assign_error(socket, message)}

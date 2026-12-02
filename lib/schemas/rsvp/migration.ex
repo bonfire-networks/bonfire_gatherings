@@ -5,7 +5,7 @@ defmodule Bonfire.Gatherings.RSVP.Migration do
   import Bonfire.Data.Edges.Edge.Migration
   import Bonfire.Data.Edges.EdgeTotal.Migration
   alias Bonfire.Gatherings.RSVPs
-  alias Bonfire.Gatherings.RSVP.{Going, Interested}
+  alias Bonfire.Gatherings.RSVP.{Going, Interested, Invited, NotGoing}
 
   @unique_index_name "gatherings_rsvp"
 
@@ -20,6 +20,21 @@ defmodule Bonfire.Gatherings.RSVP.Migration do
   def migrate_rsvp_total_views() do
     migrate_edge_total_view(Going)
     migrate_edge_total_view(Interested)
+  end
+
+  # for a database that has the three answers: adds the invitation, and makes the unique index cover it. The index is dropped and made again, so it is the same on a database that was made with all four
+  def migrate_rsvp_invited(dir \\ direction())
+
+  def migrate_rsvp_invited(:up) do
+    migrate_virtual(:up, Invited)
+    migrate_one_of_types_unique_index(:down, @unique_index_name, [])
+    migrate_one_of_types_unique_index(:up, @unique_index_name, RSVPs.possible_answers())
+  end
+
+  def migrate_rsvp_invited(:down) do
+    migrate_one_of_types_unique_index(:down, @unique_index_name, [])
+    migrate_one_of_types_unique_index(:up, @unique_index_name, [Going, Interested, NotGoing])
+    migrate_virtual(:down, Invited)
   end
 
   def migrate_rsvp(dir \\ direction())

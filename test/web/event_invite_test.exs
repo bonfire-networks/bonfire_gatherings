@@ -1,0 +1,368 @@
+defmodule Bonfire.Gatherings.Web.EventInviteTest do
+  @moduledoc "The Invite action on an event (in its boost menu and in the Going, Interested and Not going dropdowns), the picker it opens, and the \"Who can invite\" choice on the create form."
+  use Bonfire.Gatherings.ConnCase, async: false
+  use Bonfire.Common.Utils
+
+  import Phoenix.LiveViewTest,
+    only: [
+      has_element?: 2,
+      has_element?: 3,
+      render_click: 1,
+      render_click: 3,
+      render_submit: 2,
+      element: 2,
+      element: 3
+    ]
+
+  import PhoenixTest
+
+  alias Bonfire.Common.Settings
+  alias Bonfire.Gatherings.Events
+
+  @composer_type "Bonfire.Gatherings.Web.CreateEventLive"
+
+  setup do
+    Tesla.Mock.mock(fn env -> ActivityPub.Test.HttpRequestMock.request(env) end)
+    Process.put([:bonfire_gatherings, Bonfire.Gatherings.Events, :local_creation], true)
+
+    on_exit(fn ->
+      Process.delete([:bonfire_gatherings, Bonfire.Gatherings.Events, :local_creation])
+    end)
+
+    account = fake_account!()
+    organiser = fake_user!(account)
+
+    {:ok, account: account, organiser: organiser, conn: conn(user: organiser, account: account)}
+  end
+
+  defp event!(user, name, boundary, membership) do
+    {:ok, event} =
+      Events.create(
+        current_user: user,
+        boundary: boundary,
+        membership: membership,
+        event_attrs: %{
+          post_content: %{name: name},
+          time_span: %{
+            has_beginning: DateTime.add(DateTime.utc_now(), 3600, :second),
+            has_end: DateTime.add(DateTime.utc_now(), 7200, :second)
+          }
+        }
+      )
+
+    event
+  end
+
+  defp signed_in do
+    account = fake_account!()
+    user = fake_user!(account)
+    {user, conn(user: user, account: account)}
+  end
+
+  defp open(conn, object) do
+    conn
+    |> visit("/discussion/#{object.id}")
+    |> wait_async()
+  end
+
+  describe "the Invite action" do
+    test "shows in the boost menu of an event, and not of a post", %{
+      conn: conn,
+      organiser: organiser
+    } do
+      event = event!(organiser, "Harvest Supper", "public", "open")
+
+      {:ok, post} =
+        Bonfire.Posts.publish(
+          current_user: organiser,
+          boundary: "public",
+          post_attrs: %{post_content: %{html_body: "just a post"}}
+        )
+
+      conn
+      |> open(event)
+      |> assert_has("[data-role=boost_enabled]")
+      |> assert_has("[data-role=invite_action][data-in=boost_menu]")
+
+      conn
+      |> open(post)
+      |> assert_has("[data-role=boost_enabled]")
+      |> refute_has("[data-role=invite_action]")
+    end
+
+    test "shows in the Going, Interested and Not going dropdowns of an event", %{
+      organiser: organiser
+    } do
+      event = event!(organiser, "Harvest Supper", "public", "open")
+      {_user, conn} = signed_in()
+
+      conn
+      |> open(event)
+      |> assert_has("[data-role=rsvp_going_menu] [data-role=invite_action]")
+      |> assert_has("[data-role=rsvp_interested_menu] [data-role=invite_action]")
+      |> assert_has("[data-role=rsvp_not_going_menu] [data-role=invite_action]")
+    end
+
+    test "on a Private event shows only to someone who may invite", %{
+      organiser: organiser,
+      conn: organiser_conn
+    } do
+      event = event!(organiser, "Secret Supper", "public", "open")
+
+      :ok =
+        Bonfire.Boundaries.Dimensions.apply_membership(event, "invite_only",
+          skip_boundary_check: true
+        )
+
+      {guest, guest_conn} = signed_in()
+      refute Bonfire.Boundaries.can?(guest, :invite, event)
+
+      organiser_conn
+      |> open(event)
+      |> assert_has("[data-role=invite_action][data-in=boost_menu]")
+
+      guest_conn
+      |> open(event)
+      |> assert_has("[data-id=event_preview]", text: "Secret Supper")
+      |> refute_has("[data-role=invite_action]")
+    end
+  end
+
+  describe "the picker" do
+    test "picking a person and confirming invites them, with a flash of how many", %{
+      conn: conn,
+      organiser: organiser
+    } do
+      event = event!(organiser, "Harvest Supper", "public", "open")
+      friend = fake_user!(fake_account!())
+
+      conn
+      |> open(event)
+      |> unwrap(fn view ->
+        view
+        |> element("[data-role=rsvp_going_menu] [data-role=invite_action] button")
+        |> render_click()
+
+        view
+        |> Phoenix.LiveViewTest.with_target("[data-role=invite_picker]")
+        |> render_click("toggle", %{"id" => id(friend), "name" => "Friend", "type" => "user"})
+
+        assert has_element?(view, "[data-role=contact_picker_selected]", "Friend")
+
+        view |> element("[data-role=contact_picker_submit]") |> render_click()
+
+        assert Phoenix.LiveViewTest.render(view) =~ "1 person invited"
+        Phoenix.LiveViewTest.render(view)
+      end)
+
+      assert [_] = invited_edges(friend, event)
+    end
+
+    test "picking a circle invites its members", %{conn: conn, organiser: organiser} do
+      event = event!(organiser, "Harvest Supper", "public", "open")
+      friend = fake_user!(fake_account!())
+
+      {:ok, circle} =
+        Bonfire.Boundaries.Circles.create(organiser, %{named: %{name: "supper club"}})
+
+      {:ok, _} =
+        Bonfire.Boundaries.Circles.add_to_circles(friend, circle, current_user: organiser)
+
+      conn
+      |> open(event)
+      |> unwrap(fn view ->
+        view
+        |> element("[data-role=rsvp_going_menu] [data-role=invite_action] button")
+        |> render_click()
+
+        view
+        |> Phoenix.LiveViewTest.with_target("[data-role=invite_picker]")
+        |> render_click("toggle", %{
+          "id" => id(circle),
+          "name" => "supper club",
+          "type" => "circle"
+        })
+
+        assert has_element?(view, "[data-role=contact_picker_selected]", "supper club")
+
+        view |> element("[data-role=contact_picker_submit]") |> render_click()
+        assert Phoenix.LiveViewTest.render(view) =~ "1 person invited"
+        Phoenix.LiveViewTest.render(view)
+      end)
+
+      assert [_] = invited_edges(friend, event)
+    end
+
+    defp invited_edges(person, event) do
+      import Ecto.Query
+
+      from(e in Bonfire.Data.Edges.Edge,
+        where:
+          e.subject_id == ^person.id and e.object_id == ^event.id and
+            e.table_id == ^Bonfire.Gatherings.RSVP.Invited.__pointers__(:table_id)
+      )
+      |> Bonfire.Common.Repo.all()
+    end
+  end
+
+  describe "the Invite people field of the create form" do
+    defp socket(user),
+      do: %Phoenix.LiveView.Socket{
+        assigns: %{__changed__: %{}, __context__: %{current_user: user}, flash: %{}}
+      }
+
+    defp create_params(overrides) do
+      Map.merge(
+        %{
+          "post" => %{
+            "post_content" => %{"name" => "Repair café", "html_body" => "Bring a broken lamp"}
+          },
+          "starts_at" => "2030-06-01T16:00:00.000Z",
+          "timezone" => "Europe/Rome",
+          "to_boundaries" => ["public"]
+        },
+        overrides
+      )
+    end
+
+    defp event_named(user, name) do
+      %{edges: events} = Events.list_upcoming(current_user: user)
+
+      events
+      |> Bonfire.Common.Repo.maybe_preload([:post_content])
+      |> Enum.find(&(e(&1, :post_content, :name, nil) == name))
+    end
+
+    test "the field is on the create form, with the picker behind a button", %{
+      organiser: user,
+      account: account
+    } do
+      with_event_composer(user, account, fn composer ->
+        assert has_element?(composer, "[data-role=event_invite]", "Invite people")
+        assert has_element?(composer, "[data-role=event_invite] [data-role=open_modal]")
+      end)
+    end
+
+    test "people and circle members picked are invited once the event is created", %{
+      organiser: user
+    } do
+      [a, b, member] = for _ <- 1..3, do: fake_user!(fake_account!())
+      {:ok, circle} = Bonfire.Boundaries.Circles.create(user, %{named: %{name: "regulars"}})
+      {:ok, _} = Bonfire.Boundaries.Circles.add_to_circles(member, circle, current_user: user)
+
+      assert {:noreply, socket} =
+               Bonfire.Gatherings.LiveHandler.handle_event(
+                 "create_event",
+                 create_params(%{
+                   "invite_ids" => [id(a), id(b)],
+                   "invite_circle_ids" => [id(circle)]
+                 }),
+                 socket(user)
+               )
+
+      event = event_named(user, "Repair café")
+      assert event
+      for person <- [a, b, member], do: assert([_] = invited_edges(person, event))
+      assert inspect(socket.assigns.flash) =~ "3 people invited"
+    end
+
+    test "a person who cannot be invited is reported, and the event is still created", %{
+      organiser: user
+    } do
+      [a, blocker] = for _ <- 1..2, do: fake_user!(fake_account!())
+      {:ok, _} = Bonfire.Boundaries.Blocks.block(user, :ghost, current_user: blocker)
+
+      assert {:noreply, socket} =
+               Bonfire.Gatherings.LiveHandler.handle_event(
+                 "create_event",
+                 create_params(%{"invite_ids" => [id(a), id(blocker)]}),
+                 socket(user)
+               )
+
+      event = event_named(user, "Repair café")
+      assert event
+      assert [_] = invited_edges(a, event)
+      assert [] = invited_edges(blocker, event)
+      assert inspect(socket.assigns.flash) =~ "1 person invited"
+      assert inspect(socket.assigns.flash) =~ "Could not invite"
+    end
+  end
+
+  describe "the create form's Who can invite" do
+    defp with_event_composer(user, account, fun) do
+      conn(user: user, account: account)
+      |> visit("/feed/local")
+      |> wait_async()
+      |> unwrap(fn view ->
+        composer = Bonfire.UI.Common.Testing.Helpers.composer_view(view)
+
+        composer
+        |> Phoenix.LiveViewTest.with_target("#smart_input")
+        |> render_click("Bonfire.UI.Common.SmartInput:select_smart_input", %{
+          "opts" => Jason.encode!(%{open: true}),
+          "component" => @composer_type
+        })
+
+        fun.(composer)
+        Phoenix.LiveViewTest.render(view)
+      end)
+    end
+
+    defp open_modal(composer),
+      do:
+        composer |> element("#define_permissions button[data-role=open_modal]") |> render_click()
+
+    test "shows for Private only, starts on Only organisers and posts the choice", %{
+      organiser: user,
+      account: account
+    } do
+      with_event_composer(user, account, fn composer ->
+        open_modal(composer)
+        refute has_element?(composer, "[data-role=who_can_invite_section]")
+        refute has_element?(composer, "input[name=policy_who_can_invite]")
+
+        composer
+        |> element("[data-type-policy=private]")
+        |> render_click()
+
+        open_modal(composer)
+        assert has_element?(composer, "[data-role=who_can_invite_section]", "Who can invite")
+        section = "[data-role=who_can_invite_section]"
+        assert has_element?(composer, "#{section} [data-type-policy-section=one_level][checked]")
+        assert has_element?(composer, section, "Only organisers")
+        assert has_element?(composer, section, "Organisers and the people they invite")
+        assert has_element?(composer, section, "Anyone invited")
+        assert has_element?(composer, "#{section} [data-type-policy-section=chain]")
+        assert has_element?(composer, "input[name=policy_who_can_invite][value=one_level]")
+
+        composer
+        |> element("[data-role=who_can_invite_section] [data-type-policy-section=chain]")
+        |> render_click()
+
+        assert has_element?(composer, "input[name=policy_who_can_invite][value=chain]")
+
+        open_modal(composer)
+
+        assert has_element?(
+                 composer,
+                 "[data-role=who_can_invite_section] [data-type-policy-section=chain][checked]"
+               )
+      end)
+    end
+
+    test "starts on the default setting", %{organiser: user, account: account} do
+      {:ok, _} =
+        Settings.put([:bonfire_gatherings, :default_who_can_invite], "chain",
+          current_user: user,
+          scope: :user
+        )
+
+      user = Bonfire.Common.Repo.maybe_preload(user, :settings, force: true)
+
+      with_event_composer(user, account, fn composer ->
+        composer |> element("[data-type-policy=private]") |> render_click()
+        assert has_element?(composer, "input[name=policy_who_can_invite][value=chain]")
+      end)
+    end
+  end
+end

@@ -55,6 +55,14 @@
                 </button>
               {/if}
             </li>
+            <li>
+              <Bonfire.Gatherings.Web.InviteActionLive
+                object={@object}
+                object_boundary={@object_boundary}
+                in_menu="rsvp_menu"
+                parent_id={"rsvp_#{answer}"}
+              />
+            </li>
           </Dropdown>
         {/for}
       </div>

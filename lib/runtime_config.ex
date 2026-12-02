@@ -2,10 +2,10 @@ defmodule Bonfire.Gatherings.RuntimeConfig do
   use Bonfire.Common.Localise
   import Bonfire.UI.Common.Modularity.DeclareHelpers
 
-  # off: events only arrive over C2S or federation
+  # on: events made here are sent out like posts; off leaves only events arriving over C2S or federation
   declare_settings(:toggle, l("Create events on this instance"),
     keys: [Bonfire.Gatherings.Events, :local_creation],
-    default_value: false,
+    default_value: true,
     description:
       l("Let signed-in users create events here, from the New button on the events page."),
     scope: :instance
@@ -37,7 +37,8 @@ defmodule Bonfire.Gatherings.RuntimeConfig do
       edge_experiences: %{
         Bonfire.Gatherings.RSVP.Going.__pointers__(:table_id) => :rsvp_going,
         Bonfire.Gatherings.RSVP.Interested.__pointers__(:table_id) => :rsvp_interested,
-        Bonfire.Gatherings.RSVP.NotGoing.__pointers__(:table_id) => :rsvp_not_going
+        Bonfire.Gatherings.RSVP.NotGoing.__pointers__(:table_id) => :rsvp_not_going,
+        Bonfire.Gatherings.RSVP.Invited.__pointers__(:table_id) => :rsvp_invited
       }
 
     config :bonfire_ui_common, Bonfire.UI.Common.InputControlsLive,
@@ -80,6 +81,9 @@ defmodule Bonfire.Gatherings.RuntimeConfig do
     config :bonfire, :ui,
       object_preview: [
         {Bonfire.Gatherings.Event, Bonfire.Gatherings.Web.Preview.EventLive}
+      ],
+      share_menu_items: [
+        {Bonfire.Gatherings.Event, Bonfire.Gatherings.Web.InviteActionLive}
       ]
 
     # Event-creation epic, in the same parallel stages as the `Bonfire.Poll.Questions` and `Bonfire.Posts` ones, so `SetBoundaries` runs after `Tag`.

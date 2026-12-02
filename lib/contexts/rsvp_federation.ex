@@ -12,6 +12,8 @@ defmodule Bonfire.Gatherings.RSVPs.Federation do
 
   The software of a host is only read from what is already cached: nothing is fetched.
 
+  `Bonfire.Gatherings.RSVPs.invite/4` calls it with `federation_module: #{inspect(__MODULE__)}` for a new invitation of a person elsewhere (also a nudge), with the `:event` and the `:invitee`. An `Invite` of the event goes from the inviter to the invitee alone, never to the inviter's followers.
+
   It also receives the answers of people elsewhere to events hosted here (`ap_receive_activity/3`).
   """
   use Bonfire.Common.Utils
@@ -57,7 +59,27 @@ defmodule Bonfire.Gatherings.RSVPs.Federation do
   # what our answers are, and so what a later answer withdraws
   @answer_types ["Join", "TentativeAccept", "Accept", "Reject"]
 
-  @doc "Withdraws the person's earlier answer to the event if there is one, then sends the new one if the host reads it. Returns the last activity sent as `{:ok, activity}`, or `:ignore` when nothing went out."
+  @doc "Sends what the person did about the event. An answer: withdraws their earlier answer to the event if there is one, then sends the new one if the host reads it, and returns the last activity sent as `{:ok, activity}`, or `:ignore` when nothing went out. An invitation of a person elsewhere (`opts[:invitee]`): an `Invite` from the inviter to the invitee alone, with the event inside it (every invitee can see it)."
+  # an invitation, which is what `opts[:invitee]` and the verb say
+  def ap_publish_activity(subject, :invite, invited, opts) do
+    invitee = opts[:invitee]
+    event = opts[:event]
+
+    with {:ok, actor} <- Actor.get_cached(pointer: subject),
+         {:ok, invitee_actor} <- Actor.get_cached(pointer: invitee),
+         {:ok, event_object} <- event_object(event) do
+      ActivityPub.invite(%{
+        actor: actor,
+        object: event_object,
+        to: [invitee_actor.ap_id],
+        pointer: uid(invited)
+      })
+      |> checked()
+    else
+      _ -> :ignore
+    end
+  end
+
   def ap_publish_activity(subject, _verb, answer_edge, opts) do
     event = opts[:event]
 
@@ -289,6 +311,26 @@ defmodule Bonfire.Gatherings.RSVPs.Federation do
           [ap_id | _] when is_binary(ap_id) -> {:ok, ap_id}
           _ -> :error
         end
+    end
+  end
+
+  # An event never sent anywhere (a private one) has no AP object yet. Its `Create` is made by its creator and kept, without sending it to anyone, so the `Invite` can hold the event, and a later `Update` or delivery reuses the same object.
+  defp event_object(event) do
+    case Object.get_cached(pointer: event) do
+      {:ok, _} = found ->
+        found
+
+      _ ->
+        event = repo().maybe_preload(event, created: [creator: [character: :peered]])
+
+        Bonfire.Federate.ActivityPub.Outgoing.maybe_federate(
+          e(event, :created, :creator, nil),
+          :create,
+          event,
+          skip_delivery: true
+        )
+
+        Object.get_cached(pointer: event)
     end
   end
 
