@@ -54,6 +54,7 @@ defmodule Bonfire.Gatherings.LiveHandler do
       component_id: assigns.id,
       object: object,
       object_id: uid(object),
+      object_boundary: e(assigns, :object_boundary, nil),
       viewing_main_object: e(assigns, :viewing_main_object, false),
       previous_my_answer: e(assigns, :my_answer, nil),
       previous_counts: e(assigns, :counts, nil)
@@ -71,7 +72,8 @@ defmodule Bonfire.Gatherings.LiveHandler do
 
       {component.component_id,
        %{
-         rsvp_local: Bonfire.Social.is_local?(object),
+         rsvp_enabled:
+           Bonfire.Social.is_local?(object) or may_join?(current_user, object, component),
          my_answer: Map.get(my_answers, component.object_id) || component.previous_my_answer,
          counts: Map.get(counts, component.object_id) || component.previous_counts,
          answers_list:
@@ -83,6 +85,13 @@ defmodule Bonfire.Gatherings.LiveHandler do
        }}
     end)
   end
+
+  # a remote event takes answers when its boundary lets the viewer join it: read from the boundary the page already loaded, else asked of the event
+  defp may_join?(current_user, _object, %{object_boundary: %{} = object_boundary}),
+    do: Bonfire.Boundaries.can?(current_user, :join, object_boundary)
+
+  defp may_join?(current_user, object, _component),
+    do: Bonfire.Boundaries.can?(current_user, :join, object)
 
   defp organiser_list(user, event) do
     case RSVPs.list_for_organiser(user, event) do

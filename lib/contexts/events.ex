@@ -12,7 +12,10 @@ defmodule Bonfire.Gatherings.Events do
   def schema_module, do: Event
   def query_module, do: __MODULE__
 
-  # incoming only for now: events are not yet sent out by this module (no `ap_publish_activity`), except a C2S event, whose own document the epic's Federate act sends
+  # FEP-1cbd: anyone may attend, without the organiser's approval
+  @can_attend_public %{"automaticApproval" => ["https://www.w3.org/ns/activitystreams#Public"]}
+
+  # an event made here is built by `ap_publish_activity/4`; a C2S event goes out as the client's own document, which the epic's Federate act finds already stored
   @behaviour Bonfire.Federate.ActivityPub.FederationModules
   def federation_module, do: ["Event", {"Create", "Event"}, {"Update", "Event"}]
 
@@ -22,11 +25,7 @@ defmodule Bonfire.Gatherings.Events do
   Options: `current_user`, `event_attrs` (`post_content`, `time_span`, optionally `primary_geolocation`), `boundary`.
   """
   def create(options \\ []) do
-    # run_epic(:create, options)
-    # an event made here (not from an AP object, as C2S or an incoming one is) stays local until its ActivityPub mapping exists: the Federate act would ask this module for an `ap_publish_activity`, which it does not have yet
-    options =
-      if options[:ap_object], do: options, else: Keyword.put_new(options, :skip_federation, true)
-
+    # the Federate act sends an event made here through `ap_publish_activity/4`; one made from an AP object is not built again: a C2S event goes out as the client's document (the act finds it stored, as `ap_object`), and an incoming one has a remote creator, so nothing is sent
     run_epic(:create, options)
   end
 
@@ -366,8 +365,10 @@ defmodule Bonfire.Gatherings.Events do
   Updates an event's name, summary and body, its time span, its place, and its hashtags and categories.
 
   `attrs` as for `create/1`'s `event_attrs`, plus `hashtags` (a map, as `Bonfire.Tag.ap_receive_hashtags/1` gives) and `tags`.
+
+  Once saved, an `Update` is sent out for an event made here, unless `skip_federation` is given in `opts`: an update that arrived as an ActivityPub activity (from a remote server, or a C2S client, whose own activity goes out) is not built again.
   """
-  def update(creator, %Event{} = event, attrs) do
+  def update(creator, %Event{} = event, attrs, opts \\ []) do
     # `tags` too: `Bonfire.Tag.maybe_update_tags/3` compares the new tags with these to know which to remove
     event = repo().preload(event, [:post_content, :time_span, :tags])
 
@@ -384,13 +385,20 @@ defmodule Bonfire.Gatherings.Events do
     # indexed again once saved, with what it holds now (the index its boundary decides)
     |> tap(fn
       {:ok, event} ->
-        # the content and place loaded above are from before the update
+        # the content, time span, links and place loaded above are from before the update
         event =
-          repo().preload(event, [:post_content, primary_geolocation: :geolocation], force: true)
+          repo().preload(
+            event,
+            [:post_content, :time_span, :extra_info, primary_geolocation: :geolocation],
+            force: true
+          )
 
         maybe_apply(Bonfire.Search, :maybe_index, [event, nil, [current_user: creator]],
           fallback_return: nil
         )
+
+        if !opts[:skip_federation] and Bonfire.Social.federate_outgoing?(creator),
+          do: Bonfire.Social.maybe_federate(creator, :edit, event, nil)
 
       _ ->
         nil
@@ -533,19 +541,130 @@ defmodule Bonfire.Gatherings.Events do
 
   def indexing_object_format(_), do: nil
 
+  ## outgoing ActivityPub
+
+  @doc """
+  Builds the activity that sends an event made here: its `Create`, or an `Update` for the verbs `:update` and `:edit`, with the event as an FEP-8a8e `Event`.
+
+  The recipients, content, media, interaction policy and addressing are those of a post (`Bonfire.Federate.ActivityPub.AdapterUtils.ap_build_outgoing_object/5`); the event adds `startTime` and `endTime`, `timezone`, `location` (a `Place` for its primary geolocation, and a `VirtualLocation` for its online address), `externalParticipationUrl` and how it takes answers (`with_attendance/1`).
+  """
+  def ap_publish_activity(subject, verb, event, opts \\ []) do
+    id = uid!(event)
+
+    event =
+      event
+      |> repo().maybe_preload([
+        :post_content,
+        :media,
+        :created,
+        :sensitive,
+        :time_span,
+        :extra_info,
+        primary_geolocation: :geolocation,
+        replied: [thread: [:created], reply_to: [:created]],
+        tags: [:character]
+      ])
+      |> Bonfire.Social.Activities.object_preload_create_activity()
+
+    subject =
+      (subject ||
+         e(event, :created, :creator, nil) ||
+         e(event, :created, :creator_id, nil) || e(event, :activity, :subject, nil) ||
+         e(event, :activity, :subject_id, nil))
+      # the interaction policy and canonical URLs need the actor type and locality
+      |> repo().maybe_preload([:shared_user, character: [:peered]], prune: true)
+
+    with {:ok, params} <-
+           Bonfire.Federate.ActivityPub.AdapterUtils.ap_build_outgoing_object(
+             subject,
+             verb,
+             event,
+             fn object, _context ->
+               {object
+                |> Map.merge(ap_event_fields(event))
+                |> Map.put("id", ap_event_id(verb, event)),
+                %{published: DatesTimes.date_from_pointer(id) |> DateTime.to_iso8601()}}
+             end,
+             recipients_opts: [cc: opts[:cc], verb: verb]
+           ),
+         # after the policy is merged in, so `canAttend` goes beside the `canReply` and the others it holds
+         params = Map.update!(params, :object, &with_attendance/1) do
+      ap_create_or_update(verb, params)
+    end
+  end
+
+  # an edit refers to the event by the id its Create went out with, as for a post
+  defp ap_event_id(verb, event) when verb in [:edit, :update],
+    do: Bonfire.Federate.ActivityPub.AdapterUtils.federated_object_id(event)
+
+  defp ap_event_id(_verb, event), do: URIs.canonical_url(event)
+
+  defp ap_create_or_update(verb, params) when verb in [:edit, :update],
+    do: ActivityPub.update(params)
+
+  defp ap_create_or_update(_verb, params), do: ActivityPub.create(params)
+
+  # what the event adds to the post-like object: the fields `ap_event_attrs/5` reads back
+  defp ap_event_fields(event) do
+    span = e(event, :time_span, nil)
+    info = e(event, :extra_info, :info, nil) || %{}
+
+    # TODO: mark the cover as the event's banner (FEP-8a8e isBannerImage)
+    # TODO: event categories (FEP-2fa1 and the legacy category string)
+    %{"type" => "Event"}
+    |> Enums.maybe_put("startTime", DatesTimes.to_iso8601(e(span, :has_beginning, nil)))
+    |> Enums.maybe_put("endTime", DatesTimes.to_iso8601(e(span, :has_end, nil)))
+    |> Enums.maybe_put("timezone", e(span, :timezone, nil))
+    |> Enums.maybe_put("location", ap_locations(event, info))
+    |> Enums.maybe_put("externalParticipationUrl", info["external_participation_url"])
+  end
+
+  # a `Place` first (ingest reads the first), then a `VirtualLocation`; none when the event has neither
+  defp ap_locations(event, info) do
+    case Enum.reject(
+           [
+             ap_place_json(e(event, :primary_geolocation, :geolocation, nil)),
+             ap_virtual_location_json(info["online_address"])
+           ],
+           &is_nil/1
+         ) do
+      [] -> nil
+      locations -> locations
+    end
+  end
+
+  defp ap_place_json(%{} = geolocation) do
+    geolocation = Bonfire.Geolocate.Geolocations.populate_coordinates(geolocation)
+
+    %{"type" => "Place"}
+    |> Enums.maybe_put("name", e(geolocation, :name, nil))
+    |> Enums.maybe_put("address", e(geolocation, :mappable_address, nil))
+    |> Enums.maybe_put("latitude", e(geolocation, :lat, nil))
+    |> Enums.maybe_put("longitude", e(geolocation, :long, nil))
+  end
+
+  defp ap_place_json(_), do: nil
+
+  defp ap_virtual_location_json(url) when is_binary(url) and url != "",
+    do: %{"type" => "VirtualLocation", "url" => url}
+
+  defp ap_virtual_location_json(_), do: nil
+
   ## incoming ActivityPub
 
   def ap_receive_activity(creator, activity, object, extra_opts \\ [])
 
   # the `ActivityPub.Object` is carried in `extra_opts`, so the Federate act can tie it to the event (and over C2S, send it)
-  def ap_receive_activity(creator, activity, %{data: %{} = data} = ap_object, extra_opts),
-    do:
-      ap_receive_activity(
-        creator,
-        activity,
-        data,
-        Keyword.put_new(extra_opts, :ap_object, ap_object)
-      )
+  def ap_receive_activity(creator, activity, %{data: %{}} = ap_object, extra_opts) do
+    ap_object = fill_attendance(ap_object)
+
+    ap_receive_activity(
+      creator,
+      activity,
+      ap_object.data,
+      Keyword.put_new(extra_opts, :ap_object, ap_object)
+    )
+  end
 
   # a bare `Event` with no `Create` wrapper: the activity is the object
   def ap_receive_activity(
@@ -568,10 +687,16 @@ defmodule Bonfire.Gatherings.Events do
     case {e(activity, :data, "type", nil), existing_event(ap_id)} do
       {"Update", %Event{} = event} ->
         # qualified, as a bare `update/3` is `Ecto.Query.update/3`, imported by `use Bonfire.Common.Repo`
-        __MODULE__.update(creator, event, opts[:event_attrs])
+        with {:ok, event} <-
+               __MODULE__.update(creator, event, opts[:event_attrs], skip_federation: true) do
+          apply_remote_membership(creator, event, data, replace: true)
+          {:ok, event}
+        end
 
       _ ->
         with {:ok, event} <- create(opts) do
+          apply_remote_membership(creator, event, data)
+
           # into the feeds of the categories it was tagged with, as far as the creator may `:tag` them (as `Bonfire.Social.APActivities` did for events)
           Bonfire.Common.Utils.maybe_apply(
             Bonfire.Tag,
@@ -596,6 +721,78 @@ defmodule Bonfire.Gatherings.Events do
 
           {:ok, event}
         end
+    end
+  end
+
+  # who may join (or ask to join) a remote event, from what its host says of it, as one preset ACL on the event: `everyone_may_join` or `everyone_may_request`. A local event's membership is not set here. An Update first lifts the join the event had, so a change of `joinMode` takes effect; `everyone_may_request` is not lifted, as a post's own boundary may carry it too
+  defp apply_remote_membership(creator, event, data, opts \\ []) do
+    if not Bonfire.Social.is_local?(creator) do
+      if opts[:replace],
+        do: Bonfire.Boundaries.Controlleds.do_remove_acls(event, [:everyone_may_join])
+
+      case remote_membership_acl(data) do
+        nil ->
+          :ok
+
+        acl ->
+          Bonfire.Boundaries.Controlleds.do_add_acls(event, Bonfire.Boundaries.Acls.get_id!(acl))
+      end
+    end
+  end
+
+  # `joinMode` first (Mobilizon's: `free`, `restricted`, `external`; an absent one is read as `free`), else FEP-1cbd's `canAttend`; a value we do not know grants nothing
+  defp remote_membership_acl(%{"joinMode" => mode}) when is_binary(mode) and mode != "" do
+    case mode do
+      "free" -> :everyone_may_join
+      "restricted" -> :everyone_may_request
+      _ -> nil
+    end
+  end
+
+  defp remote_membership_acl(%{"interactionPolicy" => %{"canAttend" => %{} = can_attend}}) do
+    cond do
+      present?(can_attend["automaticApproval"]) -> :everyone_may_join
+      present?(can_attend["manualApproval"]) -> :everyone_may_request
+      true -> :everyone_may_join
+    end
+  end
+
+  defp remote_membership_acl(_), do: :everyone_may_join
+
+  defp present?(value), do: value not in [nil, "", []]
+
+  # An event a local client (C2S) posted says it takes answers, as a client usually leaves that out and other servers then read "no answers" (Mobilizon reads `joinMode`, FEP-1cbd software `interactionPolicy.canAttend`). Written to the stored AP object before the Federate act sends it, so a later fetch returns the same. Only what the client left out: its own `joinMode` and `canAttend` are kept.
+  defp fill_attendance(%{local: true, id: id, data: %{} = data} = ap_object) when is_binary(id) do
+    with filled when filled != data <- with_attendance(data),
+         {:ok, %{data: stored}} <- ActivityPub.Object.update_existing(id, %{data: filled}) do
+      Map.put(ap_object, :data, stored)
+    else
+      _ -> ap_object
+    end
+  end
+
+  defp fill_attendance(ap_object), do: ap_object
+
+  @doc "An event document (the map of an AP `Event`) with how it takes answers, where it says nothing of it: `joinMode`, and who may attend as `interactionPolicy.canAttend`, beside what the policy already holds (eg. `canReply`). An event that sends people elsewhere to answer is `external`, and states no `canAttend`."
+  def with_attendance(%{"externalParticipationUrl" => url} = data) when url not in [nil, ""],
+    do: Map.put_new(data, "joinMode", "external")
+
+  def with_attendance(data) do
+    can_attend = can_attend_for(data)
+
+    data
+    |> Map.put_new("joinMode", "free")
+    |> Map.update("interactionPolicy", %{"canAttend" => can_attend}, fn
+      %{} = policy -> Map.put_new(policy, "canAttend", can_attend)
+      other -> other
+    end)
+  end
+
+  # anyone the event is addressed to may attend without approval (so everyone only for a public event); an event that names no one is read as public
+  defp can_attend_for(data) do
+    case Enum.uniq(List.wrap(data["to"]) ++ List.wrap(data["cc"])) do
+      [] -> @can_attend_public
+      audience -> %{"automaticApproval" => audience}
     end
   end
 
@@ -681,7 +878,7 @@ defmodule Bonfire.Gatherings.Events do
     |> Map.put(:extra_info, %{
       info: %{
         "external_participation_url" => data["externalParticipationUrl"],
-        "online_address" => data["onlineAddress"]
+        "online_address" => data["onlineAddress"] || virtual_location_url(data["location"])
       }
     })
     |> Enums.maybe_put(:primary_geolocation, ap_place(data["location"]))
@@ -705,6 +902,14 @@ defmodule Bonfire.Gatherings.Events do
   end
 
   def offset_timezone(_), do: nil
+
+  # the link of the first `VirtualLocation` among the event's locations, as FEP-8a8e says where an online event takes place (`onlineAddress` is Mobilizon's own); kept only if it is a web URL, by `Event.web_urls/1`
+  defp virtual_location_url(location) do
+    Enum.find_value(List.wrap(location), fn
+      %{"type" => "VirtualLocation", "url" => url} when is_binary(url) -> url
+      _ -> nil
+    end)
+  end
 
   # the Geolocation the nested ingest made of the event's `Place` (Geolocate declares "Place"); an id-less Place has none
   defp ap_place([first | _]), do: ap_place(first)

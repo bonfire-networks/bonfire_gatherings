@@ -15,7 +15,6 @@ defmodule Bonfire.Gatherings.Event do
   virtual_schema do
   end
 
-  # def changeset(event \\ %Event{}, params), do: Changesets.cast(event, params, [])
   # the links an event keeps in the `info` map of its `extra_info` mixin, as {the key stored, the key it may be given as}
   @url_keys [
     {"external_participation_url", :external_participation_url},

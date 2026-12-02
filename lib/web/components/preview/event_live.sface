@@ -136,11 +136,12 @@
         </a>
     {/case}
 
-    {!-- the answer buttons and counts, loaded with the page (`Bonfire.Gatherings.LiveHandler.update_many/2`); the buttons only on a local event --}
+    {!-- the answer buttons and counts, loaded with the page (`Bonfire.Gatherings.LiveHandler.update_many/2`); the block only on a local event, or a remote one whose host takes answers --}
     {#if is_nil(participation_url(@object))}
       <Bonfire.Gatherings.Web.EventRSVPLive
         id={deterministic_dom_id(Bonfire.Gatherings.Web.EventRSVPLive, id(@object), "rsvp", @parent_id)}
         object={@object}
+        object_boundary={@object_boundary}
         viewing_main_object
       />
     {/if}

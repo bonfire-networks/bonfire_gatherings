@@ -8,6 +8,9 @@ defmodule Bonfire.Gatherings.Web.Preview.EventLive do
 
   prop object, :any, default: nil
   prop activity, :any, default: nil
+
+  # what the viewer may do with the event, loaded with the page (`Bonfire.Boundaries.boundaries_on_objects/2`)
+  prop object_boundary, :any, default: nil
   prop showing_within, :any, default: nil
   prop viewing_main_object, :boolean, default: false
   prop permalink, :string, default: nil

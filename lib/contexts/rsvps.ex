@@ -23,7 +23,9 @@ defmodule Bonfire.Gatherings.RSVPs do
   @doc """
   Records the person's answer to the event, in place of any earlier one.
 
-  Refused (`{:error, message}`) unless the event is local and the person can read it. Answering the same again changes nothing; a different answer deletes the earlier edge and its activity, and inserts the new one, in one transaction. The event's creator is notified of the answer, unless they gave it. Nothing is federated.
+  Refused (`{:error, message}`) if the person cannot read the event, or the event is hosted elsewhere and they may not `:join` it (its boundary grants that only when its host takes answers over ActivityPub). Answering the same again changes nothing; a different answer deletes the earlier edge and its activity, and inserts the new one, in one transaction. The event's creator is notified of the answer, unless they gave it.
+
+  The answer to an event hosted elsewhere is sent to its organiser alone (see `Bonfire.Gatherings.RSVPs.Federation`), once it is stored. The answer to an event hosted here is not federated.
 
   Returns `{:ok, answer}`, the answer's struct with its `edge`: the same whether the answer is new, or already given.
   """
@@ -33,11 +35,11 @@ defmodule Bonfire.Gatherings.RSVPs do
     event = repo().maybe_preload(event, created: [creator: [character: :peered]])
 
     cond do
-      not Bonfire.Social.is_local?(event) ->
-        error(l("Sorry, you cannot answer an event from another instance yet"))
-
       not Bonfire.Boundaries.can?(user, :read, event) ->
         error(l("Sorry, you cannot answer this event"))
+
+      not Bonfire.Social.is_local?(event) and not Bonfire.Boundaries.can?(user, :join, event) ->
+        error(l("Sorry, the host of this event does not take answers from other instances"))
 
       true ->
         do_answer(user, event, answer, opts)
@@ -73,21 +75,50 @@ defmodule Bonfire.Gatherings.RSVPs do
   end
 
   defp insert_replacing(user, event, answer, existing, opts) do
-    repo().transact_with(fn ->
-      if existing, do: delete_answer(user, event)
+    with {:ok, inserted} = result <-
+           repo().transact_with(fn ->
+             if existing, do: delete_answer(user, event)
 
-      Edges.insert_and_publish(
-        Map.fetch!(@schemas, answer),
-        user,
-        @verb,
-        event,
-        Keyword.merge(opts,
-          boundary: "mentions",
-          to_feeds: [],
-          skip_federation: true
-        )
-      )
-    end)
+             Edges.insert_and_publish(
+               Map.fetch!(@schemas, answer),
+               user,
+               @verb,
+               event,
+               Keyword.merge(opts,
+                 boundary: "mentions",
+                 to_feeds: [],
+                 skip_federation: true
+               )
+             )
+           end) do
+      # sent once the answer is stored, and only for an event hosted elsewhere
+      if not Bonfire.Social.is_local?(event) and !opts[:skip_federation],
+        do:
+          Bonfire.Social.maybe_federate(user, @verb, inserted, nil,
+            federation_module: Bonfire.Gatherings.RSVPs.Federation,
+            event: event,
+            answer: answer
+          )
+
+      result
+    end
+  end
+
+  @doc """
+  Takes the person's answer to the event back, so they have none (which is not the same as "not going"), and the organiser's notification of it goes too. Returns `{:ok, answer}` with the answer that was removed, or `{:ok, nil}` when there was none.
+
+  Only the person's own answer is touched, so no boundary is checked. Nothing is federated: this is for an answer that was itself received over ActivityPub, being withdrawn.
+  """
+  def remove(%{} = user, %{} = event) do
+    case existing_edge(user, event) do
+      nil ->
+        {:ok, nil}
+
+      %{table_id: table_id} ->
+        with {:ok, _} <- repo().transact_with(fn -> {:ok, delete_answer(user, event)} end) do
+          {:ok, answer_of(table_id)}
+        end
+    end
   end
 
   # the edge and the activity both go, so the organiser keeps only the notification of the latest answer

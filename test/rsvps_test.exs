@@ -157,11 +157,13 @@ defmodule Bonfire.Gatherings.RSVPsTest do
       assert {:error, _} = RSVPs.list_for_organiser(other, event)
     end
 
-    test "a remote event is refused, and nothing is stored" do
+    test "a remote event that cannot be joined (its host takes no answers over ActivityPub) is refused, and nothing is stored" do
       Tesla.Mock.mock(fn env -> ActivityPub.Test.HttpRequestMock.request(env) end)
       remote = Bonfire.Social.Fake.fake_remote_user!()
       me = fake_user!(fake_account!())
       event = event!(remote)
+
+      refute Bonfire.Boundaries.can?(me, :join, event)
 
       refute Bonfire.Social.is_local?(
                Repo.preload(event, created: [creator: [character: :peered]])
@@ -169,6 +171,22 @@ defmodule Bonfire.Gatherings.RSVPsTest do
 
       assert {:error, _} = RSVPs.answer(me, event, :going)
       assert [] = answer_edges(me, event)
+    end
+
+    test "a remote event that can be joined is answered, and the answer kept" do
+      Tesla.Mock.mock(fn env -> ActivityPub.Test.HttpRequestMock.request(env) end)
+      remote = Bonfire.Social.Fake.fake_remote_user!()
+      me = fake_user!(fake_account!())
+      event = event!(remote)
+
+      Bonfire.Boundaries.Controlleds.add_acls(event, :everyone_may_join,
+        skip_boundary_check: true
+      )
+
+      assert Bonfire.Boundaries.can?(me, :join, event)
+      assert {:ok, _} = RSVPs.answer(me, event, :going)
+      assert [_] = answer_edges(me, event)
+      assert :going = RSVPs.my_answer(me, event)
     end
 
     test "someone who cannot see the event is refused, while someone who can is not" do
@@ -181,6 +199,36 @@ defmodule Bonfire.Gatherings.RSVPsTest do
 
       assert {:error, _} = RSVPs.answer(me, hidden, :going)
       assert [] = answer_edges(me, hidden)
+    end
+  end
+
+  describe "remove/2" do
+    test "leaves no answer (not 'not going'), no count, and no notification, and only for that person" do
+      organiser = fake_user!(fake_account!())
+      me = fake_user!(fake_account!())
+      other = fake_user!(fake_account!())
+      event = event!(organiser)
+
+      assert {:ok, _} = RSVPs.answer(me, event, :going)
+      assert {:ok, _} = RSVPs.answer(other, event, :interested)
+      assert length(notifications(organiser)) == 2
+
+      assert {:ok, :going} = RSVPs.remove(me, event)
+
+      assert nil == RSVPs.my_answer(me, event)
+      assert [] = answer_edges(me, event)
+      assert %{going: 0, interested: 1} = RSVPs.counts(event)
+      assert length(notifications(organiser)) == 1
+      assert :interested = RSVPs.my_answer(other, event)
+    end
+
+    test "with no answer to remove changes nothing" do
+      organiser = fake_user!(fake_account!())
+      me = fake_user!(fake_account!())
+      event = event!(organiser)
+
+      assert {:ok, nil} = RSVPs.remove(me, event)
+      assert %{going: 0, interested: 0} = RSVPs.counts(event)
     end
   end
 

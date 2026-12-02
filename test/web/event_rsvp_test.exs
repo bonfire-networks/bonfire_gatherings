@@ -1,5 +1,5 @@
 defmodule Bonfire.Gatherings.Web.EventRsvpTest do
-  @moduledoc "The going, interested and not going buttons on a local event's own page, with the counts everyone sees and the names only the organiser sees."
+  @moduledoc "The going, interested and not going buttons on an event's own page (a local one, or a remote one the viewer may join), with the counts everyone sees and the names only the organiser sees."
   use Bonfire.Gatherings.ConnCase, async: false
   import PhoenixTest
 
@@ -80,7 +80,26 @@ defmodule Bonfire.Gatherings.Web.EventRsvpTest do
     |> assert_has("[data-role=rsvp_count_interested]", text: "1 interested")
   end
 
-  test "a remote event shows no buttons" do
+  test "a remote event the viewer may join shows the buttons, and the counts of the answers known here" do
+    Tesla.Mock.mock(fn env -> ActivityPub.Test.HttpRequestMock.request(env) end)
+    remote = Bonfire.Social.Fake.fake_remote_user!()
+    {_user, conn} = signed_in()
+    event = event!(remote, "Far Away Fair")
+    Bonfire.Boundaries.Controlleds.add_acls(event, :everyone_may_join, skip_boundary_check: true)
+
+    conn
+    |> open(event)
+    |> assert_has("[data-id=event_preview]", text: "Far Away Fair")
+    |> assert_has("[data-role=rsvp_going]")
+    |> assert_has("[data-role=rsvp_interested]")
+    |> assert_has("[data-role=rsvp_not_going]")
+    |> assert_has("[data-role=rsvp_count_going]", text: "0 going")
+    |> click_button("[data-role=rsvp_going]", "Going")
+    |> assert_has("[data-role=rsvp_going][aria-pressed=true]")
+    |> assert_has("[data-role=rsvp_count_going]", text: "1 going")
+  end
+
+  test "a remote event the viewer may not join (its host takes no answers over ActivityPub) shows no buttons" do
     Tesla.Mock.mock(fn env -> ActivityPub.Test.HttpRequestMock.request(env) end)
     remote = Bonfire.Social.Fake.fake_remote_user!()
     event = event!(remote, "Far Away Fair")

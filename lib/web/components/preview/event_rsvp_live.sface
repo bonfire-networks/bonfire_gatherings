@@ -1,6 +1,6 @@
 <div id={@id}>
   <div
-    :if={@rsvp_local && @counts}
+    :if={@rsvp_enabled && @counts}
     data-role="event_rsvp"
     class="rounded-box border border-divider bg-base-100 overflow-hidden"
   >
