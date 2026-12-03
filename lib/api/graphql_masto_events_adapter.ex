@@ -1,4 +1,6 @@
-if Application.compile_env(:bonfire_api_graphql, :modularity) != :disabled do
+# `!= :disabled` alone is true when bonfire_api_graphql isn't there at all, and the `import` below then fails to compile
+if Application.compile_env(:bonfire_api_graphql, :modularity) != :disabled and
+     Code.ensure_loaded?(Bonfire.API.MastoCompat.Helpers) do
   # was `Bonfire.Social.Events.API.GraphQLMasto.EventsAdapter` in `bonfire_social`
   defmodule Bonfire.Gatherings.API.APActivityEventsMastoAdapter do
     @moduledoc """

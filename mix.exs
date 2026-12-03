@@ -26,6 +26,10 @@ defmodule Bonfire.Gatherings.MixProject do
       deps:
         Mess.deps([
           {:phoenix_live_reload, "~> 1.2", only: :dev},
+          # optional: so that when it is there it compiles first, and the API adapters' `Code.ensure_loaded?` checks find it
+          {:bonfire_api_graphql,
+           git: "https://github.com/bonfire-networks/bonfire_api_graphql",
+           optional: true, runtime: false},
 
           {:floki, ">= 0.0.0", only: [:dev, :test]}
         ])
