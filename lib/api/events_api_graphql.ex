@@ -11,8 +11,6 @@ if Application.compile_env(:bonfire_api_graphql, :modularity) != :disabled and
     import Untangle
 
     alias Bonfire.API.GraphQL
-    alias Bonfire.Social.FeedLoader
-    alias Bonfire.Social.Activities
     alias Bonfire.Social.Objects
     # Event object type - extracts Event data from APActivity json field
     object :event do

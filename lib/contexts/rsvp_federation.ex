@@ -180,8 +180,9 @@ defmodule Bonfire.Gatherings.RSVPs.Federation do
   defp accept_join(event, %{local: true}), do: {:ok, event}
 
   defp accept_join(event, join) do
-    with %{} = organiser <- e(event, :created, :creator, nil) do
-      Bonfire.Federate.ActivityPub.Outgoing.send_accept(organiser, join)
+    with outgoing when not is_nil(outgoing) <- maybe_module(Bonfire.Federate.ActivityPub.Outgoing),
+         %{} = organiser <- e(event, :created, :creator, nil) do
+      outgoing.send_accept(organiser, join)
     end
   end
 
@@ -323,11 +324,11 @@ defmodule Bonfire.Gatherings.RSVPs.Federation do
       _ ->
         event = repo().maybe_preload(event, created: [creator: [character: :peered]])
 
-        Bonfire.Federate.ActivityPub.Outgoing.maybe_federate(
-          e(event, :created, :creator, nil),
-          :create,
-          event,
-          skip_delivery: true
+        maybe_apply(
+          Bonfire.Federate.ActivityPub.Outgoing,
+          :maybe_federate,
+          [e(event, :created, :creator, nil), :create, event, [skip_delivery: true]],
+          fallback_return: nil
         )
 
         Object.get_cached(pointer: event)
