@@ -5,7 +5,7 @@ defmodule Bonfire.Gatherings.RuntimeConfig do
   # on: events made here are sent out like posts; off leaves only events arriving over C2S or federation
   declare_settings(:toggle, l("Event publishing"),
     keys: [Bonfire.Gatherings.Events, :local_creation],
-    default_value: true,
+    default_value: false,
     description: l("Users can create events on this instance."),
     scope: :instance
   )

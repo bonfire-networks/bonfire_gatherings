@@ -13,6 +13,9 @@ defmodule Bonfire.Gatherings.Web.InvitePickerLive do
 
   prop for_composer, :boolean, default: false
 
+  @doc "The composer's options as they are on opening (for `for_composer`), which each pick is merged into."
+  prop smart_input_opts, :any, default: nil
+
   data picked, :list, default: []
 
   def update(assigns, socket) do
@@ -33,6 +36,7 @@ defmodule Bonfire.Gatherings.Web.InvitePickerLive do
         picked ++ [entry]
       end
 
+    # merged into the composer's own options (given on opening): sent alone, `invite_picks` would replace them and reset the composer to the post form
     if socket.assigns.for_composer,
       do:
         Bonfire.UI.Common.SmartInput.LiveHandler.set_smart_input_opts(socket, %{
