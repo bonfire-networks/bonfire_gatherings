@@ -87,11 +87,12 @@ defmodule Bonfire.Gatherings.Web.CreateEventTest do
     assert named(user, "Repair café") == []
   end
 
-  test "creating events is on unless the instance switches it off" do
+  test "creating events is off until the instance switches it on" do
     Process.delete([:bonfire_gatherings, Bonfire.Gatherings.Events, :local_creation])
 
-    assert Bonfire.Gatherings.Web.NewEventButtonLive.local_creation?()
-    assert CreateEventLive.smart_input_tray?()
+    refute Bonfire.Gatherings.Web.NewEventButtonLive.local_creation?()
+    refute CreateEventLive.smart_input_tray?()
+    refute CreateEventLive in Bonfire.UI.Common.SmartInput.LiveHandler.tray_types(nil)
   end
 
   test "the New button on /events and the composer's Event type are there only once the instance allows it" do

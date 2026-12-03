@@ -262,6 +262,82 @@ defmodule Bonfire.Gatherings.Web.EventInviteTest do
 
         assert has_element?(composer, "[data-role=event_invite_picks]", "Friend")
         assert has_element?(composer, "input[name='invite_ids[]'][value='#{id(friend)}']")
+
+        # the picker stays open, and a second pick adds to the first
+        assert has_element?(composer, "[data-role=invite_picker]")
+        other = fake_user!(fake_account!())
+
+        composer
+        |> Phoenix.LiveViewTest.with_target("[data-role=invite_picker]")
+        |> render_click("toggle", %{"id" => id(other), "name" => "Other", "type" => "user"})
+
+        assert has_element?(composer, "[data-role=invite_picker]")
+        # the composer is still the event form, not reset to the post form
+        assert has_element?(composer, "input[name=starts_at]")
+        assert has_element?(composer, "#composer_type_policy_trigger")
+        assert has_element?(composer, "[data-role=event_invite_picks]", "Friend")
+        assert has_element?(composer, "[data-role=event_invite_picks]", "Other")
+        assert has_element?(composer, "input[name='invite_ids[]'][value='#{id(friend)}']")
+        assert has_element?(composer, "input[name='invite_ids[]'][value='#{id(other)}']")
+      end)
+    end
+
+    test "closing the picker and reopening it starts from the people picked", %{
+      organiser: user,
+      account: account
+    } do
+      friend = fake_user!(fake_account!())
+
+      with_event_composer(user, account, fn composer ->
+        composer |> element("[data-role=event_invite] [data-role=open_modal]") |> render_click()
+
+        composer
+        |> Phoenix.LiveViewTest.with_target("[data-role=invite_picker]")
+        |> render_click("toggle", %{"id" => id(friend), "name" => "Friend", "type" => "user"})
+
+        composer |> element("[data-role=close-modal]") |> render_click()
+        assert has_element?(composer, "#persistent_modal.modal-closed")
+
+        composer |> element("[data-role=event_invite] [data-role=open_modal]") |> render_click()
+        assert has_element?(composer, "[data-role=invite_picker]")
+        assert has_element?(composer, "[data-role=contact_picker_selected]", "Friend")
+      end)
+    end
+
+    test "a circle picked is added, with the picker open and the composer kept", %{
+      organiser: user,
+      account: account
+    } do
+      {:ok, _circle} = Bonfire.Boundaries.Circles.create(user, %{named: %{name: "regulars"}})
+
+      with_event_composer(user, account, fn composer ->
+        composer |> element("[data-role=event_invite] [data-role=open_modal]") |> render_click()
+
+        composer
+        |> element("[data-role=invite_picker] [data-role=contact_picker_circle]", "regulars")
+        |> render_click()
+
+        assert has_element?(composer, "[data-role=invite_picker]")
+        assert has_element?(composer, "[data-role=event_invite_picks]", "regulars")
+        assert has_element?(composer, "[data-role=event_invite]")
+        assert has_element?(composer, "input[name=place]")
+        assert has_element?(composer, "input[name=starts_at]")
+        assert has_element?(composer, "#composer_type_policy_trigger")
+      end)
+    end
+
+    test "a boundary choice leaves the boundary modal open, and Add people then shows the picker",
+         %{organiser: user, account: account} do
+      with_event_composer(user, account, fn composer ->
+        open_modal(composer)
+        assert has_element?(composer, "[data-role=type_policy_section]")
+
+        composer |> element("[data-type-policy-section=on_request]") |> render_click()
+        assert has_element?(composer, "[data-role=type_policy_section]")
+
+        composer |> element("[data-role=event_invite] [data-role=open_modal]") |> render_click()
+        assert has_element?(composer, "[data-role=invite_picker]")
+        refute has_element?(composer, "[data-role=type_policy_section]")
       end)
     end
 

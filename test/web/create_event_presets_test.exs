@@ -276,6 +276,9 @@ defmodule Bonfire.Gatherings.Web.CreateEventPresetsTest do
         assert has_element?(composer, "input[name=policy_membership][value=on_request]")
         assert has_element?(composer, "#composer_type_policy_trigger", "Ask to attend")
 
+        # the modal stays open on the choice
+        assert has_element?(composer, "[data-role=type_policy_section]")
+
         composer |> element("#define_permissions button[data-role=open_modal]") |> render_click()
         assert has_element?(composer, "[data-type-policy-section=on_request][checked]")
         refute has_element?(composer, "[data-type-policy-section=open][checked]")
