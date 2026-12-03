@@ -470,10 +470,6 @@ defmodule Bonfire.Gatherings.Web.EventsLive do
       else: {:noreply, socket}
   end
 
-  # a search term with its spaces trimmed, nil when there's none
-  defp blank_to_nil(term) when is_binary(term), do: Enums.filter_empty(String.trim(term), nil)
-  defp blank_to_nil(_), do: nil
-
   # the search goes in the URL, so it can be shared and reloaded; an empty one clears it
   def handle_event("search", %{"search" => term}, socket) do
     {:noreply,
@@ -497,14 +493,17 @@ defmodule Bonfire.Gatherings.Web.EventsLive do
 
   # the sort row of the customize-feed widget (the widget's `order_options/1`)
   def handle_event("set_feed_order", %{"feed_order" => order}, socket) do
-    case Bonfire.UI.Social.WidgetCustomizeFeedLive.order_filters(
-           order,
-           Map.put_new(
-             editor_filters(socket.assigns.time, socket.assigns.filters),
-             :time_span,
-             socket.assigns.time
-           )
-         ) do
+    widget = maybe_module(Bonfire.UI.Social.WidgetCustomizeFeedLive)
+
+    case widget &&
+           widget.order_filters(
+             order,
+             Map.put_new(
+               editor_filters(socket.assigns.time, socket.assigns.filters),
+               :time_span,
+               socket.assigns.time
+             )
+           ) do
       nil ->
         {:noreply, socket}
 
@@ -516,15 +515,22 @@ defmodule Bonfire.Gatherings.Web.EventsLive do
   # the switches of the customize-feed widget (Boosts and Group activities, `@hidden_filters`)
   def handle_event("set_filter_overrides", %{"key" => key, "on" => on}, socket)
       when on in ["true", "false"] do
-    case Bonfire.Social.Feeds.LiveHandler.override_filters(
-           key,
-           on == "true",
-           editor_filters(socket.assigns.time, socket.assigns.filters)
-         ) do
+    feeds_handler = maybe_module(Bonfire.Social.Feeds.LiveHandler)
+
+    case (feeds_handler &&
+            feeds_handler.override_filters(
+              key,
+              on == "true",
+              editor_filters(socket.assigns.time, socket.assigns.filters)
+            )) || %{} do
       attrs when attrs == %{} -> {:noreply, socket}
       attrs -> {:noreply, apply_filters(socket, Map.merge(socket.assigns.filters, attrs))}
     end
   end
+
+  # a search term with its spaces trimmed, nil when there's none
+  defp blank_to_nil(term) when is_binary(term), do: Enums.filter_empty(String.trim(term), nil)
+  defp blank_to_nil(_), do: nil
 
   # the customize-feed widget's editor sends its Apply here (the page is its parent), and its reset button a message: the list is loaded again with them
   def handle_info({Bonfire.UI.Social.FeedFiltersModalContentLive, :apply, filters}, socket) do

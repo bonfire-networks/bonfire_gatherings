@@ -106,8 +106,11 @@ defmodule Bonfire.Gatherings.Web.Preview.EventLive do
     creator = e(object, :created, :creator, nil)
     creator_id = e(object, :created, :creator_id, nil) || id(creator)
 
-    if creator_id && not Bonfire.UI.Social.ActivityLive.creator_is_subject?(creator_id, activity),
-      do: e(creator, :profile, :name, nil) || e(creator, :character, :username, nil)
+    activity_live = maybe_module(Bonfire.UI.Social.ActivityLive)
+
+    if creator_id &&
+         not (activity_live && activity_live.creator_is_subject?(creator_id, activity)),
+       do: e(creator, :profile, :name, nil) || e(creator, :character, :username, nil)
   end
 
   def place(object) do
