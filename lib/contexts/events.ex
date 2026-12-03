@@ -731,6 +731,7 @@ defmodule Bonfire.Gatherings.Events do
     end
   end
 
+  # TODO: an event a local client posted can be made bookable too (seat types, tiers), once bookings exist, with our booking form then winning over a client's `externalParticipationUrl`
   # who may join (or ask to join) an event that came in as an AP object, as a membership slug applied to it (`Bonfire.Boundaries.Dimensions`): for a remote event from what its host says of it; for one a local client posted, the slug `fill_attendance/2` settled on (none when the client's own `none` stands). An Update replaces the membership the event had, so a change of `joinMode` takes effect
   defp apply_attendance(creator, event, data, local_slug, opts \\ []) do
     local? = Bonfire.Social.is_local?(creator)

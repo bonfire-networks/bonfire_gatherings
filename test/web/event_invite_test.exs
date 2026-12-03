@@ -243,6 +243,28 @@ defmodule Bonfire.Gatherings.Web.EventInviteTest do
       end)
     end
 
+    test "the Add people button opens the picker, and a person picked shows on the form", %{
+      organiser: user,
+      account: account
+    } do
+      friend = fake_user!(fake_account!())
+
+      with_event_composer(user, account, fn composer ->
+        composer
+        |> element("[data-role=event_invite] [data-role=open_modal]")
+        |> render_click()
+
+        assert has_element?(composer, "[data-role=invite_picker]")
+
+        composer
+        |> Phoenix.LiveViewTest.with_target("[data-role=invite_picker]")
+        |> render_click("toggle", %{"id" => id(friend), "name" => "Friend", "type" => "user"})
+
+        assert has_element?(composer, "[data-role=event_invite_picks]", "Friend")
+        assert has_element?(composer, "input[name='invite_ids[]'][value='#{id(friend)}']")
+      end)
+    end
+
     test "people and circle members picked are invited once the event is created", %{
       organiser: user
     } do

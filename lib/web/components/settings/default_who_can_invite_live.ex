@@ -5,7 +5,7 @@ defmodule Bonfire.Gatherings.Settings.DefaultWhoCanInviteLive do
   use Bonfire.UI.Common.Web, :stateless_component
   use Bonfire.Common.Settings
 
-  declare_settings(:select, l("Who can invite to my private events"),
+  declare_settings(:select, l("Who can invite people"),
     keys: [:bonfire_gatherings, :default_who_can_invite],
     options: [
       {"organisers", l("Only organisers")},
@@ -15,11 +15,8 @@ defmodule Bonfire.Gatherings.Settings.DefaultWhoCanInviteLive do
     default_value: "one_level",
     icon: "ph:gift-duotone",
     description:
-      l(
-        "Who can invite more people to the private events you create: only you and the other organisers, the people you invite as well (but not the people they invite), or everyone who is invited."
-      ),
+      l("Default setting for who can invite more people to the private events you organise."),
     scope: :user,
-    id: "events_default_who_can_invite",
-    label_name: l("Who can invite to my private events")
+    id: "events_default_who_can_invite"
   )
 end

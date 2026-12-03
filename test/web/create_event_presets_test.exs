@@ -118,6 +118,20 @@ defmodule Bonfire.Gatherings.Web.CreateEventPresetsTest do
       end)
     end
 
+    test "has Custom boundaries as its last entry, as the post composer's Visible to picker does",
+         %{
+           user: user,
+           account: account
+         } do
+      with_event_composer(user, account, fn composer ->
+        assert has_element?(
+                 composer,
+                 "#composer_type_policy_panel #define_permissions",
+                 "Custom boundaries"
+               )
+      end)
+    end
+
     test "choosing a preset sets the boundary from its visibility and sends the choice", %{
       user: user,
       account: account

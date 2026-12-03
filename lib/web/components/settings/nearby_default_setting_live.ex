@@ -12,7 +12,7 @@ defmodule Bonfire.Gatherings.Settings.NearbyDefaultSettingLive do
   @keys [Bonfire.Gatherings.Events, :default_nearby_radius]
   @anywhere "anywhere"
 
-  declare_settings(:select, l("Events near me by default"),
+  declare_settings(:select, l("Events near me"),
     keys: [Bonfire.Gatherings.Events, :default_nearby_radius],
     options:
       [{"anywhere", l("Anywhere")}] ++
@@ -23,11 +23,10 @@ defmodule Bonfire.Gatherings.Settings.NearbyDefaultSettingLive do
     icon: "ph:map-pin-duotone",
     description:
       l(
-        "How far from your saved location the events page starts, in kilometres, or miles if your measurement units are imperial. Events online or with no place are kept. You can widen it from the events page."
+        "How far from your saved location to include in events listings. In kilometres, or miles if your measurement units are imperial."
       ),
     scope: :user,
-    id: "events_default_nearby",
-    label_name: l("Events near me by default")
+    id: "events_default_nearby"
   )
 
   @doc "The radius setting in kilometres, or nil for Anywhere (or a value that is not a radius)."
