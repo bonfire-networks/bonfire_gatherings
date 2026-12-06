@@ -15,7 +15,6 @@ defmodule Bonfire.Gatherings.DataCase do
   """
 
   use ExUnit.CaseTemplate
-  import Bonfire.Gatherings.Integration
 
   using do
     quote do

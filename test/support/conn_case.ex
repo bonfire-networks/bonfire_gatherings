@@ -43,8 +43,6 @@ defmodule Bonfire.Gatherings.ConnCase do
   end
 
   setup tags do
-    import Bonfire.Gatherings.Integration
-
     Bonfire.Common.Test.Interactive.setup_test_repo(tags)
 
     {:ok, []}

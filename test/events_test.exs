@@ -42,6 +42,15 @@ defmodule Bonfire.Gatherings.EventsTest do
     assert creator_id == user.id
   end
 
+  test "an event is created for a creator read fresh from the database, with no settings loaded" do
+    {:ok, fresh_user} = Bonfire.Me.Users.by_id(fake_user!().id)
+
+    refute Ecto.assoc_loaded?(fresh_user.settings),
+           "control: the creator's settings are not loaded"
+
+    assert %{id: _} = create!(fresh_user)
+  end
+
   test "an event is created with a place, and read back with its geolocation" do
     user = fake_user!()
     geo = Bonfire.Geolocate.Simulate.fake_geolocation!(user)

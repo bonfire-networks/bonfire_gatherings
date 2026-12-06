@@ -30,6 +30,9 @@ defmodule Bonfire.Gatherings.Events do
   end
 
   defp run_epic(type, options, module \\ __MODULE__, on \\ :event) do
+    # settings: acts read the user's settings (eg. to check which modules are enabled for them)
+    options = repo().maybe_preload_in_opts(options, :current_user, :settings)
+
     Bonfire.Epics.run_epic(module, type, Keyword.put(options, :on, on))
   end
 
@@ -566,13 +569,7 @@ defmodule Bonfire.Gatherings.Events do
       ])
       |> Bonfire.Social.Activities.object_preload_create_activity()
 
-    subject =
-      (subject ||
-         e(event, :created, :creator, nil) ||
-         e(event, :created, :creator_id, nil) || e(event, :activity, :subject, nil) ||
-         e(event, :activity, :subject_id, nil))
-      # the interaction policy and canonical URLs need the actor type and locality
-      |> repo().maybe_preload([:shared_user, character: [:peered]], prune: true)
+    subject = Bonfire.Federate.ActivityPub.AdapterUtils.ap_outgoing_subject(subject, event)
 
     with {:ok, params} <-
            Bonfire.Federate.ActivityPub.AdapterUtils.ap_build_outgoing_object(
@@ -689,6 +686,8 @@ defmodule Bonfire.Gatherings.Events do
         )
 
   def ap_receive_activity(creator, activity, %{"id" => ap_id} = data, extra_opts) do
+    # settings: creating the event and boosting it into its categories both read the creator's settings
+    creator = repo().maybe_preload(creator, :settings)
     opts = ap_receive_opts(creator, activity, data, extra_opts)
 
     case {e(activity, :data, "type", nil), existing_event(ap_id)} do

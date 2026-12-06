@@ -17,8 +17,6 @@ defmodule Bonfire.Gatherings.ChannelCase do
 
   use ExUnit.CaseTemplate
 
-  import Bonfire.Gatherings.Integration
-
   using do
     quote do
       # Import conveniences for testing with channels
