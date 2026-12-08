@@ -731,7 +731,7 @@ defmodule Bonfire.Gatherings.Events do
   end
 
   # TODO: an event a local client posted can be made bookable too (seat types, tiers), once bookings exist, with our booking form then winning over a client's `externalParticipationUrl`
-  # who may join (or ask to join) an event that came in as an AP object, as a membership slug applied to it (`Bonfire.Boundaries.Dimensions`): for a remote event from what its host says of it; for one a local client posted, the slug `fill_attendance/2` settled on (none when the client's own `none` stands). An Update replaces the membership the event had, so a change of `joinMode` takes effect
+  # who may join (or ask to join) an event that came in as an AP object, as a membership slug applied to it (`Bonfire.Boundaries.Dimensions`): for a remote event from what its host says of it; for one a local client posted, the slug `fill_attendance/2` settled on (none when the event is sent to an external page). An Update replaces the membership the event had, so a change of `joinMode` takes effect
   defp apply_attendance(creator, event, data, local_slug, opts \\ []) do
     local? = Bonfire.Social.is_local?(creator)
     slug = if local?, do: local_slug, else: remote_membership_slug(data)
@@ -774,7 +774,7 @@ defmodule Bonfire.Gatherings.Events do
 
   # An event a local client (C2S) posted says how it takes answers, as a client usually leaves that out and other servers then read "no answers" (Mobilizon reads `joinMode`, FEP-1cbd software `interactionPolicy.canAttend`). Written to the stored AP object before the Federate act sends it, so a later fetch returns the same. Returns the object and the membership slug the event is to be given (nil for none).
   #
-  # What the client said of it decides, else the default event preset of the person posting: a client that sends `joinMode: "none"`, or no `joinMode` and no `canAttend`, gets the preset's membership and what it says on the wire; with no such preset, the client's `none` stands (and no one may attend). A `joinMode` or `canAttend` the client did set is kept, and the event gets the membership it asks for. An `externalParticipationUrl` makes it `external`, with no membership.
+  # What the client said of it decides, else the default event preset of the person posting: a client that sends `joinMode: "none"`, or no `joinMode` and no `canAttend`, gets the preset's membership and what it says on the wire; with no such preset, the event starts as "Ask to attend" (`on_request`). A `joinMode` or `canAttend` the client did set is kept, and the event gets the membership it asks for. An `externalParticipationUrl` makes it `external`, with no membership.
   # TODO: let a client's explicit joinMode/canAttend override the account's default
   defp fill_attendance(creator, %{local: true, id: id, data: %{} = data} = ap_object)
        when is_binary(id) do
@@ -801,8 +801,9 @@ defmodule Bonfire.Gatherings.Events do
       creator = repo().maybe_preload(creator, :settings, force: true)
 
       case Bonfire.Gatherings.EventPresets.explicit_key(current_user: creator) do
+        # no preset set: a local event posted outside the composer starts as "Ask to attend", so an answer of "going" given before the organiser has set up places or tickets is a request, not a place taken
         nil ->
-          {Map.put_new(data, "joinMode", "none"), nil}
+          {data |> Map.delete("joinMode") |> with_attendance("on_request"), "on_request"}
 
         key ->
           slug = Bonfire.Gatherings.EventPresets.get(key).membership

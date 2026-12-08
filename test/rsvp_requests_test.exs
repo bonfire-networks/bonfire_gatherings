@@ -6,7 +6,6 @@ defmodule Bonfire.Gatherings.RSVPRequestsTest do
   alias Bonfire.Common.Repo
   alias Bonfire.Gatherings.Events
   alias Bonfire.Gatherings.RSVPs
-  alias Bonfire.Social.Graph.Follows
   alias Bonfire.Social.Requests
 
   defp event!(user, membership \\ "on_request", boundary \\ "public") do
@@ -95,14 +94,14 @@ defmodule Bonfire.Gatherings.RSVPRequestsTest do
       {:ok, :requested} = RSVPs.answer(me, event, :going)
       request = request!(me, event)
 
-      assert {:ok, _} = Follows.accept(request.id, current_user: organiser)
+      assert {:ok, _} = Requests.accept(request.id, current_user: organiser)
 
       assert :going = RSVPs.my_answer(me, event)
       assert %{going: 1, interested: 0} = RSVPs.counts(event)
       refute pending?(me, event)
       refute RSVPs.requested?(me, event)
 
-      assert {:error, _} = Follows.accept(request.id, current_user: organiser),
+      assert {:error, _} = Requests.accept(request.id, current_user: organiser),
              "a request is accepted once"
     end
 
@@ -114,8 +113,8 @@ defmodule Bonfire.Gatherings.RSVPRequestsTest do
       {:ok, :requested} = RSVPs.answer(me, event, :going)
       request = request!(me, event)
 
-      assert {:error, _} = Follows.accept(request.id, current_user: stranger)
-      assert {:error, _} = Follows.accept(request.id, current_user: me)
+      assert {:error, _} = Requests.accept(request.id, current_user: stranger)
+      assert {:error, _} = Requests.accept(request.id, current_user: me)
 
       assert pending?(me, event)
       assert nil == RSVPs.my_answer(me, event)
@@ -125,7 +124,7 @@ defmodule Bonfire.Gatherings.RSVPRequestsTest do
       {:ok, _} = RSVPs.answer(me, event, :interested)
       {:ok, :requested} = RSVPs.answer(me, event, :going)
 
-      assert {:ok, _} = Follows.accept(request!(me, event).id, current_user: organiser)
+      assert {:ok, _} = Requests.accept(request!(me, event).id, current_user: organiser)
 
       assert :going = RSVPs.my_answer(me, event)
       assert %{going: 1, interested: 0} = RSVPs.counts(event)
@@ -141,7 +140,7 @@ defmodule Bonfire.Gatherings.RSVPRequestsTest do
       {:ok, :requested} = RSVPs.answer(me, event, :going)
       request = request!(me, event)
 
-      assert {:ok, _} = Follows.ignore(request.id, current_user: organiser)
+      assert {:ok, _} = Requests.ignore(request.id, current_user: organiser)
 
       refute pending?(me, event)
       assert nil == RSVPs.my_answer(me, event)
@@ -156,8 +155,40 @@ defmodule Bonfire.Gatherings.RSVPRequestsTest do
       stranger = fake_user!(fake_account!())
       {:ok, :requested} = RSVPs.answer(me, event, :going)
 
-      assert {:error, _} = Follows.ignore(request!(me, event).id, current_user: stranger)
+      assert {:error, _} = Requests.ignore(request!(me, event).id, current_user: stranger)
       assert pending?(me, event)
+    end
+  end
+
+  describe "telling a local person their request to attend was decided" do
+    defp about_event(user, event),
+      do: Enum.filter(notifications(user), &(&1.activity.object_id == event.id))
+
+    test "accepting tells them they are going, linking the event, and the organiser gets nothing more",
+         %{organiser: organiser, me: me, event: event} do
+      {:ok, :requested} = RSVPs.answer(me, event, :going)
+      assert [] == about_event(me, event)
+      organiser_before = length(about_event(organiser, event))
+
+      assert {:ok, _} = RSVPs.accept_request(organiser, request!(me, event).id)
+
+      assert [told] = about_event(me, event)
+      assert told.activity.object_id == event.id
+      assert told.activity.subject_id == me.id
+      assert :going = RSVPs.my_answer(me, event)
+
+      organiser_after = about_event(organiser, event)
+
+      assert {organiser_before, length(organiser_after),
+              Enum.count(organiser_after, &(&1.activity.id == told.activity.id))} == {1, 1, 1}
+    end
+
+    test "control: declining tells them nothing", %{organiser: organiser, me: me, event: event} do
+      {:ok, :requested} = RSVPs.answer(me, event, :going)
+
+      assert {:ok, _} = RSVPs.decline_request(organiser, request!(me, event).id)
+
+      assert [] == about_event(me, event)
     end
   end
 
@@ -199,7 +230,7 @@ defmodule Bonfire.Gatherings.RSVPRequestsTest do
       other = fake_user!(fake_account!())
       {:ok, :requested} = RSVPs.answer(me, event, :going)
       {:ok, :requested} = RSVPs.answer(other, event, :going)
-      {:ok, _} = Follows.ignore(request!(other, event).id, current_user: organiser)
+      {:ok, _} = Requests.ignore(request!(other, event).id, current_user: organiser)
 
       assert {:ok, [%{request: request, person: person}]} =
                RSVPs.list_requests_for_organiser(organiser, event)

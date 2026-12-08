@@ -194,7 +194,7 @@ defmodule Bonfire.Gatherings.Web.EventRsvpTest do
       organiser_conn
       |> open(ask)
       |> assert_has("[data-role=rsvp_requests]", text: user.profile.name)
-      |> click_button("[data-role=rsvp_request_accept]", "Accept")
+      |> click_button("[data-role=rsvp_request] button", "Approve")
       |> assert_has("[data-role=rsvp_list_going]", text: user.profile.name)
       |> refute_has("[data-role=rsvp_requests]")
       |> assert_has("[data-role=rsvp_count_going]", text: "1 going")
@@ -209,8 +209,9 @@ defmodule Bonfire.Gatherings.Web.EventRsvpTest do
 
       organiser_conn
       |> open(ask)
-      |> click_button("[data-role=rsvp_request_decline]", "Decline")
-      |> refute_has("[data-role=rsvp_requests]")
+      |> click_button("[data-role=rsvp_request] button", "Decline")
+      |> assert_has("[data-role=rsvp_request]", text: "Declined")
+      |> assert_has("[data-role=rsvp_request] button", text: "Approve instead")
       |> refute_has("[data-role=rsvp_list_going]")
 
       refute RSVPs.requested?(user, ask)
@@ -230,7 +231,7 @@ defmodule Bonfire.Gatherings.Web.EventRsvpTest do
       |> assert_has("[data-id=feed] article", text: user.profile.name)
       |> assert_has("[data-id=feed] article", text: "Ask Supper")
       |> click_button("[data-id=feed] article button", "Approve")
-      |> assert_has("[data-id=flash_info]", text: "Join request approved")
+      |> assert_has("[data-id=flash_info]", text: "Request approved")
 
       assert :going = RSVPs.my_answer(user, ask)
     end

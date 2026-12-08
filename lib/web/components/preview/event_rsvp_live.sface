@@ -82,6 +82,7 @@
       {#for %{request: request, person: person} <- @requests_list}
         <div data-role="rsvp_request" class="flex items-center justify-between gap-2 type-meta">
           <span class="text-muted">{e(person, :profile, :name, nil) || e(person, :character, :username, nil)}</span>
+          {!-- Disabled: replaced by the Approve and Decline buttons shared with the notifications, so a request is decided the same way wherever it is listed. Delete once that has settled.
           <div class="flex gap-2">
             <button
               type="button"
@@ -102,6 +103,13 @@
               class="btn btn-sm"
             >{l("Decline")}</button>
           </div>
+          --}
+          <StatefulComponent
+            module={maybe_component(Bonfire.UI.Social.Activity.JoinRequestActionsLive, @__context__)}
+            id={"#{@id}_request_#{request.id}"}
+            request_id={request.id}
+            on_decided={{Bonfire.Gatherings.Web.EventRSVPLive, @id}}
+          />
         </div>
       {/for}
     </div>

@@ -40,6 +40,20 @@ defmodule Bonfire.Gatherings.RuntimeConfig do
         Bonfire.Gatherings.RSVP.Invited.__pointers__(:table_id) => :rsvp_invited
       }
 
+    # a request to attend an event is decided by its organiser, before the group one is asked, as a request to join an event or a group is the same kind of request (see `Bonfire.Social.Requests.accept/2` for the keys)
+    config :bonfire_social, Bonfire.Social.Requests,
+      deciders: [
+        events: [
+          types: [:join],
+          module: Bonfire.Gatherings.RSVPs,
+          accept: :accept_request,
+          decline: :decline_request,
+          decider_first: true,
+          hands_on: :not_for_events,
+          priority: -1
+        ]
+      ]
+
     config :bonfire_ui_common, Bonfire.UI.Common.InputControlsLive,
       enable_fields: [title: [event: [show_by_default: true]]]
 

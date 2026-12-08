@@ -38,31 +38,31 @@ defmodule Bonfire.Gatherings.LiveHandler do
     end
   end
 
-  # the organiser accepting or declining a request to attend, from the list on the event's page: only a request listed there (so one for this event) is decided
-  def handle_event("rsvp_decide", %{"request_id" => request_id, "decision" => decision}, socket)
-      when decision in ["accept", "decline"] do
-    current_user = current_user_required!(socket)
-    event = e(assigns(socket), :object, nil)
-
-    with {:ok, requests} <- RSVPs.list_requests_for_organiser(current_user, event),
-         %{request: request} <- Enum.find(requests, &(&1.request.id == request_id)),
-         {:ok, _} <-
-           if(decision == "accept",
-             do: RSVPs.accept_request(current_user, request),
-             else: RSVPs.decline_request(current_user, request)
-           ) do
-      {:noreply,
-       assign(socket,
-         counts: RSVPs.counts(event),
-         answers_list: organiser_list(current_user, event),
-         requests_list: requests_list(current_user, event)
-       )}
-    else
-      other ->
-        error(other, "Could not decide the request")
-        {:noreply, assign_error(socket, l("Could not save your decision"))}
-    end
-  end
+  # Disabled: the list of requests on the event's page decides them with `Bonfire.UI.Social.Activity.JoinRequestActionsLive` (event `Bonfire.Social.Requests:review`), so nothing sends this any more. Delete once that has settled.
+  # def handle_event("rsvp_decide", %{"request_id" => request_id, "decision" => decision}, socket)
+  #     when decision in ["accept", "decline"] do
+  #   current_user = current_user_required!(socket)
+  #   event = e(assigns(socket), :object, nil)
+  #
+  #   with {:ok, requests} <- RSVPs.list_requests_for_organiser(current_user, event),
+  #        %{request: request} <- Enum.find(requests, &(&1.request.id == request_id)),
+  #        {:ok, _} <-
+  #          if(decision == "accept",
+  #            do: RSVPs.accept_request(current_user, request),
+  #            else: RSVPs.decline_request(current_user, request)
+  #          ) do
+  #     {:noreply,
+  #      assign(socket,
+  #        counts: RSVPs.counts(event),
+  #        answers_list: organiser_list(current_user, event),
+  #        requests_list: requests_list(current_user, event)
+  #      )}
+  #   else
+  #     other ->
+  #       error(other, "Could not decide the request")
+  #       {:noreply, assign_error(socket, l("Could not save your decision"))}
+  #   end
+  # end
 
   # from the invite picker (`Bonfire.Gatherings.Web.InvitePickerLive`): the people picked, and the members of the circles picked (only those the inviter may see), each invited with `RSVPs.invite/4`, which refuses where the inviter may not
   def handle_event("invite", %{"event" => event_id} = params, socket) do
@@ -293,6 +293,18 @@ defmodule Bonfire.Gatherings.LiveHandler do
 
   defp may?(current_user, verb, object, _component),
     do: Bonfire.Boundaries.can?(current_user, verb, object)
+
+  @doc "Reloads the counts and the organiser's lists on an event's RSVP block, after a request to attend is approved."
+  def refresh_lists(socket) do
+    current_user = current_user(socket)
+    event = e(assigns(socket), :object, nil)
+
+    assign(socket,
+      counts: RSVPs.counts(event),
+      answers_list: organiser_list(current_user, event),
+      requests_list: requests_list(current_user, event)
+    )
+  end
 
   defp requests_list(user, event) do
     case RSVPs.list_requests_for_organiser(user, event) do

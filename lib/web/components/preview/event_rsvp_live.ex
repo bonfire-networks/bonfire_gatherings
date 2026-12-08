@@ -25,8 +25,35 @@ defmodule Bonfire.Gatherings.Web.EventRSVPLive do
   # `[%{request:, person:}]`, only for the organiser
   prop requests_list, :any, default: nil
 
-  def update_many(assigns_sockets),
-    do: Bonfire.Gatherings.LiveHandler.update_many(assigns_sockets, caller_module: __MODULE__)
+  # set by `Bonfire.UI.Social.Activity.JoinRequestActionsLive` once the organiser decides a listed request: `%{request_id:, status:}`
+  prop request_decided, :any, default: nil
+
+  def update_many(assigns_sockets) do
+    # a decision is only that message, without the assigns the batch preload reads
+    {_decided, others} =
+      Enum.split_with(assigns_sockets, fn {assigns, _} -> assigns[:request_decided] end)
+
+    loaded =
+      if others == [],
+        do: %{},
+        else:
+          others
+          |> Bonfire.Gatherings.LiveHandler.update_many(caller_module: __MODULE__)
+          |> Enum.zip(others)
+          |> Map.new(fn {socket, {assigns, _}} -> {assigns.id, socket} end)
+
+    Enum.map(assigns_sockets, fn {assigns, socket} ->
+      if assigns[:request_decided],
+        do: after_decision(socket, assigns.request_decided),
+        else: Map.fetch!(loaded, assigns.id)
+    end)
+  end
+
+  # an approved request makes the person going, so the counts and lists change; a declined one stays listed as declined, and nothing else changes
+  defp after_decision(socket, %{status: :approved}),
+    do: Bonfire.Gatherings.LiveHandler.refresh_lists(socket)
+
+  defp after_decision(socket, _decision), do: socket
 
   @doc "The buttons: the answer and its label. Each is the trigger of a dropdown: Boost for going and interested, Hide for not going."
   def buttons do

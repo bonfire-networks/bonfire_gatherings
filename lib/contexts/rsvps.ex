@@ -309,7 +309,15 @@ defmodule Bonfire.Gatherings.RSVPs do
                       join_verb(),
                       Keyword.merge(opts, current_user: decider, skip_boundary_check: true)
                     ),
-                  do: answer_for(decider, person, event, :going, opts)
+                  do:
+                    answer_for(
+                      decider,
+                      person,
+                      event,
+                      :going,
+                      # a person here is told they are going (as a granted follow request tells the follower), one elsewhere gets the `Accept`
+                      Keyword.put(opts, :notify_answerer, Bonfire.Social.is_local?(person))
+                    )
            end) do
       Bonfire.Gatherings.RSVPs.Federation.accept_requested_join(event, person)
       {:ok, answer}
@@ -324,7 +332,7 @@ defmodule Bonfire.Gatherings.RSVPs do
     with {:ok, edge} <- event_request(request_or_id),
          {:ok, event} <- local_event(edge.object_id),
          true <- may_decide?(decider, event) || error(l("Sorry, only the organiser can decide")) do
-      Requests.ignore(
+      Requests.mark_ignored(
         request_or_id,
         Keyword.merge(opts, current_user: decider, skip_boundary_check: true)
       )
@@ -424,7 +432,9 @@ defmodule Bonfire.Gatherings.RSVPs do
                event,
                Keyword.merge(opts,
                  boundary: "mentions",
-                 to_feeds: [],
+                 # only the organiser's decision tells the person their own answer (`accept_request/3`)
+                 to_feeds: if(opts[:notify_answerer], do: [notifications: [id(user)]], else: []),
+                 to_circles: if(opts[:notify_answerer], do: [id(user)], else: []),
                  skip_federation: true
                )
              )

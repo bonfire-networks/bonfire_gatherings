@@ -48,6 +48,45 @@ defmodule Bonfire.Gatherings.Web.RsvpNotificationsTest do
     end
   end
 
+  test "the requester's notifications say they are going, once the organiser accepts their request" do
+    organiser = fake_user!(fake_account!())
+
+    {:ok, ask} =
+      Events.create(
+        current_user: organiser,
+        boundary: "public",
+        membership: "on_request",
+        event_attrs: %{
+          post_content: %{name: "Ask Supper"},
+          time_span: %{
+            has_beginning: DateTime.add(DateTime.utc_now(), 3600, :second),
+            has_end: DateTime.add(DateTime.utc_now(), 7200, :second)
+          }
+        }
+      )
+
+    account = fake_account!()
+    requester = fake_user!(account)
+    assert {:ok, :requested} = RSVPs.answer(requester, ask, :going)
+
+    {:ok, request} =
+      Bonfire.Social.Requests.get(
+        requester,
+        Bonfire.Boundaries.Verbs.get_id!(:join),
+        ask,
+        skip_boundary_check: true
+      )
+
+    assert {:ok, _} = RSVPs.accept_request(organiser, request.id)
+
+    conn(user: requester, account: account)
+    |> visit("/notifications")
+    |> wait_async()
+    |> assert_has("[data-id=feed] article", text: "You're going to")
+    |> assert_has("[data-id=feed] article", text: "Ask Supper")
+    |> refute_has("[data-id=feed] article", text: "is going to")
+  end
+
   test "the invitee's notifications say who invited them to the event", %{
     conn: _organiser_conn,
     event: event
