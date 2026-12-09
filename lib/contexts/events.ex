@@ -1204,6 +1204,8 @@ defmodule Bonfire.Gatherings.Events do
             [
               username_suffix: "_events",
               label_schemes: ["#Topic"],
+              # the "Events" label is made by the system, not chosen by the poster, who needs no `:create` on it
+              skip_parent_create_check: true,
               label_parent: fn -> Bonfire.Gatherings.EventCategories.events_label() end
             ]
           ],
