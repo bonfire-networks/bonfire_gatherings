@@ -9,6 +9,8 @@ defmodule Bonfire.Gatherings.Web.UpcomingEventsWidgetTest do
   alias Bonfire.Social.Objects
 
   import PhoenixTest
+  # `Settings.get/3` is a macro
+  require Bonfire.Common.Settings
 
   doctest Bonfire.Gatherings.Web.WidgetUpcomingEventsLive, import: true
 
@@ -223,6 +225,9 @@ defmodule Bonfire.Gatherings.Web.UpcomingEventsWidgetTest do
       session =
         conn
         |> visit("/settings/user/dashboard")
+        # the built-in circles each account gets (followers, followed, ghosting…) are not offered, as on /circles
+        |> refute_has("[data-widget-id=upcoming_events] option", text: "Untitled circle")
+        |> refute_has("[data-widget-id=upcoming_events] option", text: "People who follow me")
         # on the widget's tile; by its selector, not within the tile: `within` hides the form the select belongs to
         |> PhoenixTest.select(
           "[data-widget-id=upcoming_events] [data-role=widget-edit-controls] select",
