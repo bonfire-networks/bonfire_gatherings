@@ -53,6 +53,15 @@ defmodule Bonfire.Gatherings.Web.Preview.EventLive do
       files: [:media]
     ]
 
+  @doc "What a list of event cards loads besides `preloads/0` (the events page, the upcoming events widget): the tags with their names, usernames and settings for the badges' categories, colours and icons, and the creator for the host line. Feeds don't load these."
+  def card_preloads,
+    do:
+      preloads() ++
+        [
+          tags: [:profile, :character, :settings],
+          created: [creator: [:profile, :character]]
+        ]
+
   @doc "What the event's own page loads besides `preloads/0`: its links (`extra_info`), which feeds don't show."
   def extra_preloads, do: [:extra_info]
 

@@ -709,13 +709,11 @@ defmodule Bonfire.Gatherings.Web.EventsLive do
     events =
       repo().maybe_preload(
         events,
-        EventLive.preloads() ++
+        # the tags' colours and icons are their own settings: a parent's colour is not loaded here, so a topic with none of its own shows its hashed one
+        EventLive.card_preloads() ++
           [
             # their online link, shown beside the place (one batched query for the page; feeds don't load it)
             :extra_info,
-            # the tags with their names, their usernames (which say whether one is a FEP-8a8e category), and their colours and icons (their own settings: a parent's colour is not loaded here, so a topic with none of its own shows its hashed one)
-            tags: [:profile, :character, :settings],
-            created: [creator: [:profile, :character]],
             peered: []
           ]
       )

@@ -70,7 +70,7 @@
           >{l("Online")}</a>
           <span :if={host && (place || online)} aria-hidden="true">·</span>
           {!-- the place truncates before the host --}
-          <span :if={host} data-role="event_host" class="shrink-0 max-w-1/2 truncate">{l("By %{name}", name: host)}</span>
+          <span :if={host} data-role="event_host" class="shrink-0 max-w-1/2 truncate">{l("Hosted by %{name}", name: host)}</span>
         </div>
     {/case}
 

@@ -27,7 +27,15 @@ defmodule Bonfire.Gatherings.Events do
   def create(options \\ []) do
     # the Federate act sends an event made here through `ap_publish_activity/4`; one made from an AP object is not built again: a C2S event goes out as the client's document (the act finds it stored, as `ap_object`), and an incoming one has a remote creator, so nothing is sent
     run_epic(:create, options)
+    |> tap(fn
+      {:ok, _} -> forget_upcoming_embed()
+      _ -> nil
+    end)
   end
+
+  # what the upcoming events embed lists may have changed, so its saved copies go (an event passing is not a change: a daily job busts them too, `Bonfire.Gatherings.Workers.BustUpcomingEmbed`)
+  defp forget_upcoming_embed,
+    do: maybe_apply(Bonfire.UI.Common.Widgets, :bust_embed, [:upcoming_events], fallback_return: nil)
 
   defp run_epic(type, options, module \\ __MODULE__, on \\ :event) do
     # settings: acts read the user's settings (eg. to check which modules are enabled for them)
@@ -101,6 +109,35 @@ defmodule Bonfire.Gatherings.Events do
 
   defp maybe_put_objects(filters, ids) when is_list(ids), do: Map.put(filters, :objects, ids)
   defp maybe_put_objects(filters, _), do: filters
+
+  @doc """
+  Up to `limit` upcoming events created by the members of `circle` that the viewer (`current_user`) may `:see`, or with no circle every upcoming event whose poster they may `:see`, so someone undiscoverable is left out either way (as `Bonfire.Boundaries.Circles.list_members/2` leaves them out). `preload:` is what to load on them.
+
+  Returns `{:ok, circle, events}` (circle nil without one), or `{:error, :not_found}` when the circle can't be read, has no one to show, or there are no events: a circle the viewer can't read isn't told apart from one that doesn't exist.
+  """
+  def list_upcoming_by_circle(circle, opts \\ []) do
+    opts = to_options(opts)
+    {preloads, opts} = Keyword.pop(opts, :preload, [])
+
+    with {:ok, circle, filters} <- circle_filters(circle, opts),
+         [_ | _] = events <- list_by_feed(:upcoming, filters, opts) |> e(:edges, []) do
+      {:ok, circle, repo().maybe_preload(events, preloads)}
+    else
+      _ -> {:error, :not_found}
+    end
+  end
+
+  defp circle_filters(circle, _opts) when circle in [nil, ""],
+    do: {:ok, nil, %{subjects: :visible}}
+
+  defp circle_filters(circle, opts) do
+    with id when is_binary(id) <- Bonfire.Common.Types.uid(circle),
+         {:ok, circle} <- Bonfire.Boundaries.Circles.get(id, opts),
+         # the feed reads an empty list of creators as no filter at all, so a circle with no one to show stops here
+         [_ | _] = member_ids <- Bonfire.Boundaries.Circles.visible_member_ids(circle, opts) do
+      {:ok, circle, %{creators: member_ids}}
+    end
+  end
 
   @doc """
   Lists the events the viewer may see that have not ended yet (happening now included: an end still ahead, or with no end the end of the day it starts still ahead), earliest start first, a page at a time.
@@ -402,6 +439,8 @@ defmodule Bonfire.Gatherings.Events do
 
         if !opts[:skip_federation] and Bonfire.Social.federate_outgoing?(creator),
           do: Bonfire.Social.maybe_federate(creator, :edit, event, nil)
+
+        forget_upcoming_embed()
 
       _ ->
         nil

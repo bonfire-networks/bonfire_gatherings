@@ -1,0 +1,12 @@
+{#case Bonfire.Common.DatesTimes.chip_parts(@starts)}
+  {#match nil}
+  {#match c}
+    <div
+      data-role="event_date_chip"
+      class={["flex flex-col items-center justify-center leading-none rounded-box", @class]}
+    >
+      <span class="type-overline text-primary">{c.weekday}</span>
+      <span class="type-title text-base-content">{c.day}</span>
+      <span class="type-overline text-muted">{c.month}</span>
+    </div>
+{/case}

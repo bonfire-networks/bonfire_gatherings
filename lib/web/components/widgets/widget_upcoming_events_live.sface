@@ -1,0 +1,74 @@
+{#case @loaded}
+  {#match nil}
+  {#match {circle, events}}
+    <Bonfire.UI.Common.WidgetBlockLive
+      widget_title={l("Upcoming events")}
+      widget_subtitle={e(circle, :named, :name, nil)}
+      view_all_to="/events"
+      view_all_label={l("All events")}
+    >
+      {#case @layout}
+        {#match :rows}
+          <div data-variant="rows" class="flex flex-col gap-3 p-3">
+            {#for event <- events}
+              <Bonfire.Gatherings.Web.Preview.EventRowLive object={event} />
+            {/for}
+          </div>
+        {#match :agenda}
+          <ol data-variant="agenda" class="divide-hair divide-divider">
+            {#for event <- events}
+              <li class="group">
+                <LinkLive
+                  to={path(event)}
+                  class="flex items-center gap-4 px-4 py-3 transition-colors hover:bg-fill focus-visible:bg-fill"
+                >
+                  {!-- keeps the column when an event has no start --}
+                  <div class="shrink-0 w-14">
+                    <Bonfire.Gatherings.Web.Preview.EventDateChipLive
+                      starts={Bonfire.Gatherings.Web.Preview.EventLive.starts(event)}
+                      class="w-full bg-surface border border-divider py-2 transition-transform group-hover:-translate-y-0.5"
+                    />
+                  </div>
+                  <div class="flex-1 min-w-0">
+                    <p class="type-name text-base-content line-clamp-2 text-balance group-hover:underline">
+                      {Bonfire.Gatherings.Web.Preview.EventLive.name(event) || l("Untitled event")}
+                    </p>
+                    <p class="type-meta text-muted truncate">
+                      {#case Bonfire.Gatherings.Web.Preview.EventLive.starts(event)}
+                        {#match nil}
+                        {#match start}
+                          <time datetime={start.iso}>{Bonfire.Common.DatesTimes.format_time_range(
+                              start,
+                              Bonfire.Gatherings.Web.Preview.EventLive.ends(event)
+                            ) || l("All day")}</time>
+                      {/case}
+                      {#case Bonfire.Gatherings.Web.Preview.EventLive.place(event)}
+                        {#match nil}
+                        {#match place}
+                          · {place}
+                      {/case}
+                    </p>
+                    <p
+                      :if={Bonfire.Gatherings.Web.Preview.EventLive.host_or_creator_name(event)}
+                      class="type-caption text-subtle truncate"
+                    >
+                      {l("Hosted by %{name}", name: Bonfire.Gatherings.Web.Preview.EventLive.host_or_creator_name(event))}
+                    </p>
+                  </div>
+                  <#Icon
+                    iconify="ph:arrow-up-right"
+                    class="size-4 text-muted opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100"
+                  />
+                </LinkLive>
+              </li>
+            {/for}
+          </ol>
+        {#match :tiles}
+          <div data-variant="tiles" class="grid grid-cols-1 sm:grid-cols-3 gap-3 p-3">
+            {#for event <- events}
+              <Bonfire.Gatherings.Web.Preview.EventTileLive object={event} />
+            {/for}
+          </div>
+      {/case}
+    </Bonfire.UI.Common.WidgetBlockLive>
+{/case}

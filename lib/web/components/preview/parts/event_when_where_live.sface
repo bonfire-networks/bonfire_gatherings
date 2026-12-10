@@ -18,7 +18,7 @@
   {#match {nil, nil}}
     <div :if={@host} data-role="event_host" class="flex items-start gap-2 mt-2">
       <#Icon iconify="ph:user-circle-fill" class="size-4 mt-0.5 shrink-0 text-muted" />
-      <span class="text-sm text-base-content truncate">{l("By %{name}", name: @host)}</span>
+      <span class="text-sm text-base-content truncate">{l("Hosted by %{name}", name: @host)}</span>
     </div>
   {#match {place, online}}
     <div data-role="event_where" class="flex items-start gap-2 mt-2">

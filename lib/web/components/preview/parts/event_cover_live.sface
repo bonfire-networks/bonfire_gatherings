@@ -72,22 +72,12 @@
       {/if}
   {/case}
 
-  {#case @show_date_chip && DatesTimes.chip_parts(Bonfire.Gatherings.Web.Preview.EventLive.starts(@object))}
-    {#match false}
-    {#match nil}
-    {#match c}
-      <div
-        data-role="event_date_chip"
-        class={[
-          "absolute flex flex-col items-center justify-center leading-none rounded-box bg-base-100 ring-1 ring-base-content/10 shadow-md px-3 py-1.5 min-w-12",
-          @chip_position_class
-        ]}
-      >
-        <span class="type-overline text-primary">{c.weekday}</span>
-        <span class="type-title text-base-content">{c.day}</span>
-        <span class="type-overline text-muted">{c.month}</span>
-      </div>
-  {/case}
+  {#if @show_date_chip}
+    <Bonfire.Gatherings.Web.Preview.EventDateChipLive
+      starts={Bonfire.Gatherings.Web.Preview.EventLive.starts(@object)}
+      class={["absolute bg-base-100 ring-1 ring-base-content/10 shadow-md px-3 py-1.5 min-w-12", @chip_position_class]}
+    />
+  {/if}
 
   <#slot />
 </div>

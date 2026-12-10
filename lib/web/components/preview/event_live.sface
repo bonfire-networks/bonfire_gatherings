@@ -34,7 +34,7 @@
         {#match nil}
         {#match host}
           <p data-role="event_host" class="type-meta text-muted">
-            {l("By %{name}", name: host)}
+            {l("Hosted by %{name}", name: host)}
           </p>
       {/case}
     </div>
