@@ -35,7 +35,10 @@ defmodule Bonfire.Gatherings.Events do
 
   # what the upcoming events embed lists may have changed, so its saved copies go (an event passing is not a change: a daily job busts them too, `Bonfire.Gatherings.Workers.BustUpcomingEmbed`)
   defp forget_upcoming_embed,
-    do: maybe_apply(Bonfire.UI.Common.Widgets, :bust_embed, [:upcoming_events], fallback_return: nil)
+    do:
+      maybe_apply(Bonfire.UI.Common.Widgets, :bust_embed, [:upcoming_events],
+        fallback_return: nil
+      )
 
   defp run_epic(type, options, module \\ __MODULE__, on \\ :event) do
     # settings: acts read the user's settings (eg. to check which modules are enabled for them)

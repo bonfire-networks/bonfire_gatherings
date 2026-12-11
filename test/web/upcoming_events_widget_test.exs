@@ -42,7 +42,8 @@ defmodule Bonfire.Gatherings.Web.UpcomingEventsWidgetTest do
     )
   end
 
-  defp embed(query), do: get(conn(), "/embed/widget/upcoming_events?#{query}") |> html_response(200)
+  defp embed(query),
+    do: get(conn(), "/embed/widget/upcoming_events?#{query}") |> html_response(200)
 
   setup do
     owner = fake_user!()
@@ -192,9 +193,13 @@ defmodule Bonfire.Gatherings.Web.UpcomingEventsWidgetTest do
 
     for change <- [
           fn -> event!(member, "Pruning class") end,
-          fn -> Events.update(member, event, %{post_content: %{name: "Compost workshop, moved"}}) end,
+          fn ->
+            Events.update(member, event, %{post_content: %{name: "Compost workshop, moved"}})
+          end,
           fn -> Circles.add_to_circles(newcomer, circle, skip_boundary_check: true) end,
-          fn -> Objects.reset_preset_boundary(owner, circle, "public", to_boundaries: "local") end,
+          fn ->
+            Objects.reset_preset_boundary(owner, circle, "public", to_boundaries: "local")
+          end,
           fn ->
             Bonfire.Common.Settings.put([Bonfire.Me.Users, :undiscoverable], true,
               current_user: member
@@ -238,9 +243,9 @@ defmodule Bonfire.Gatherings.Web.UpcomingEventsWidgetTest do
         |> assert_has("[data-widget-id=upcoming_events]", text: "Seed swap")
         |> refute_has("[data-widget-id=upcoming_events]", text: "Unrelated meetup")
 
-      assert Bonfire.Common.Settings.get([Bonfire.UI.Boundaries.WidgetCircleMembersLive, :circle], nil,
-               current_user: Bonfire.Me.Users.get_current(me.id)
-             ) == nil
+      assert Bonfire.Common.Settings.get(
+               [Bonfire.UI.Boundaries.WidgetCircleMembersLive, :circle],
+               nil, current_user: Bonfire.Me.Users.get_current(me.id)) == nil
 
       session
       |> visit("/settings/user/dashboard")
