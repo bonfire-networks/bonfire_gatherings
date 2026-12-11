@@ -251,6 +251,14 @@ defmodule Bonfire.Gatherings.LiveHandler do
     }
   end
 
+  # the membership ACL ids the card's boundary was loaded with, else one query for the event's own
+  defp event_membership_slug(object, component) do
+    case e(component, :object_boundary, :membership_acl_ids, nil) do
+      %MapSet{} = acl_ids -> Bonfire.Boundaries.Presets.membership_slug_from_acl_ids(acl_ids)
+      _ -> Bonfire.Boundaries.Presets.membership_slug(object)
+    end
+  end
+
   defp rsvp_preload(components, ids, current_user) do
     my_answers = if current_user, do: RSVPs.my_answers(current_user, ids), else: %{}
     counts = RSVPs.counts(Enum.map(components, & &1.object))
@@ -268,13 +276,18 @@ defmodule Bonfire.Gatherings.LiveHandler do
         not may_join? and Bonfire.Social.is_local?(object) and
           may?(current_user, :request, object, component)
 
+      # a guest holds no verb, so what a person on another instance could do is read from the membership the event was given: open takes a join and on request takes a request, while for local members only and invite only the host would refuse
+      remote_may_attend? =
+        is_nil(current_user) and
+          event_membership_slug(object, component) in ["open", "on_request"]
+
       organiser? =
         component.viewing_main_object && current_user &&
           id(current_user) == e(object, :created, :creator_id, nil)
 
       {component.component_id,
        %{
-         rsvp_enabled: may_join? or ask_to_attend?,
+         rsvp_enabled: may_join? or ask_to_attend? or remote_may_attend?,
          ask_to_attend: ask_to_attend?,
          my_request:
            MapSet.member?(requested, component.object_id) ||

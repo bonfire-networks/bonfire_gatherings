@@ -245,7 +245,9 @@ defmodule Bonfire.Gatherings.Web.UpcomingEventsWidgetTest do
 
       assert Bonfire.Common.Settings.get(
                [Bonfire.UI.Boundaries.WidgetCircleMembersLive, :circle],
-               nil, current_user: Bonfire.Me.Users.get_current(me.id)) == nil
+               nil,
+               current_user: Bonfire.Me.Users.get_current(me.id)
+             ) == nil
 
       session
       |> visit("/settings/user/dashboard")

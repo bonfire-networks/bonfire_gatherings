@@ -62,7 +62,7 @@ if Application.compile_env(:bonfire_api_graphql, :modularity) != :disabled and
     address: mappableAddress
     lat
     long
-    geom
+    hasDetailedGeometry
   }
   "
 

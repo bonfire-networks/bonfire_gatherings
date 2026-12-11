@@ -52,11 +52,7 @@ defmodule Bonfire.Gatherings.Acts.Membership do
     opts = [current_user: options[:current_user]]
 
     with :ok <-
-           Bonfire.Boundaries.Dimensions.apply_membership(
-             event,
-             slug,
-             Keyword.put(opts, :replace, false)
-           ),
+           Bonfire.Boundaries.Dimensions.apply_membership(event, slug, opts),
          :ok <- maybe_grant_audience(event, slug, opts),
          :ok <- maybe_set_up_invitations(event, slug, options) do
       epic

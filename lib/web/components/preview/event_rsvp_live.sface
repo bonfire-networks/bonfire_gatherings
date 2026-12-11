@@ -4,6 +4,18 @@
     data-role="event_rsvp"
     class="rounded-box border border-divider bg-base-100 overflow-hidden"
   >
+    <div :if={!current_user_id(@__context__)} class="p-4">
+      <div class="grid grid-cols-3 gap-2">
+        {#for {answer, text} <- buttons()}
+          <LinkLive
+            to={remote_interaction_url(@object, @__context__)}
+            class="btn btn-sm w-full btn-outline border-divider"
+            opts={"data-role": "rsvp_#{answer}"}
+          >{text}</LinkLive>
+        {/for}
+      </div>
+    </div>
+
     <div :if={current_user_id(@__context__)} class="p-4">
       <div class="grid grid-cols-3 gap-2">
         {#for {answer, text} <- buttons()}

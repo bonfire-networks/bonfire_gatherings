@@ -21,10 +21,8 @@ defmodule Bonfire.Gatherings.EventPresets do
   def keys, do: Config.get(:event_preset_order, [], :bonfire_gatherings)
 
   @doc "A preset's config map (`label`, `description`, `icon`, `visibility`, `membership`), or nil."
-  def get(key) when is_binary(key) do
-    Config.get([:event_presets, key], nil, :bonfire_gatherings)
-    |> localise_tree(Bonfire.Gatherings)
-  end
+  def get(key) when is_binary(key),
+    do: Bonfire.Boundaries.Presets.preset_meta(Bonfire.Gatherings.Event, key)
 
   def get(_), do: nil
 
@@ -85,10 +83,10 @@ defmodule Bonfire.Gatherings.EventPresets do
     membership = e(smart_input_opts, :type_policy_membership, nil) || get(key).membership
 
     matching =
-      Enum.find(keys(), fn key ->
-        preset = get(key)
-        preset.visibility == visibility and preset.membership == membership
-      end)
+      Bonfire.Boundaries.Presets.preset_slug_for_dims(Bonfire.Gatherings.Event, %{
+        visibility: visibility,
+        membership: membership
+      })
 
     selected = matching && get(matching)
 

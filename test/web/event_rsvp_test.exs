@@ -248,7 +248,7 @@ defmodule Bonfire.Gatherings.Web.EventRsvpTest do
     end
   end
 
-  test "a guest sees the counts, and no buttons", %{event: event} do
+  test "a guest sees the counts, and no answer buttons", %{event: event} do
     {user, _conn} = signed_in()
     {:ok, _} = RSVPs.answer(user, event, :going)
 
@@ -256,9 +256,232 @@ defmodule Bonfire.Gatherings.Web.EventRsvpTest do
     |> open(event)
     |> assert_has("[data-role=rsvp_count_going]", text: "1 going")
     |> assert_has("[data-role=rsvp_count_interested]", text: "0 interested")
-    |> refute_has("[data-role=rsvp_going]")
-    |> refute_has("[data-role=rsvp_not_going]")
+    |> refute_has("button[data-role=rsvp_going]")
+    |> refute_has("button[data-role=rsvp_not_going]")
     |> refute_has("[data-role=rsvp_list]")
+  end
+
+  test "a guest sees the buttons, each linking to the remote interaction page for the event",
+       %{event: event} do
+    session = open(build_conn(), event)
+
+    for role <- ["rsvp_going", "rsvp_interested", "rsvp_not_going"] do
+      assert_has(session, "a[data-role=#{role}][href^='/remote_interaction?type=join']")
+      assert_has(session, "a[data-role=#{role}][href*='id=#{event.id}']")
+    end
+
+    refute_has(session, "button[data-role=rsvp_going]")
+  end
+
+  test "a guest sees the three remote interaction links on an event to ask to attend",
+       %{organiser: organiser} do
+    ask = event!(organiser, "Ask Supper", "on_request")
+    session = open(build_conn(), ask)
+
+    for role <- ["rsvp_going", "rsvp_interested", "rsvp_not_going"] do
+      assert_has(session, "a[data-role=#{role}][href^='/remote_interaction?type=join']")
+      assert_has(session, "a[data-role=#{role}][href*='id=#{ask.id}']")
+    end
+  end
+
+  for membership <- ["invite_only", "local:members"] do
+    test "a guest sees no answer buttons on a #{membership} event", %{organiser: organiser} do
+      closed = event!(organiser, "Closed Supper", nil)
+
+      # public events carry the grant to ask, which a membership applied over them replaces
+      :ok =
+        Bonfire.Boundaries.Dimensions.apply_membership(closed, unquote(membership),
+          skip_boundary_check: true
+        )
+
+      build_conn()
+      |> open(closed)
+      |> refute_has("a[data-role=rsvp_going]")
+      |> refute_has("a[data-role=rsvp_interested]")
+      |> refute_has("a[data-role=rsvp_not_going]")
+    end
+  end
+
+  describe "a public event created with a membership, as the composer creates it" do
+    test "on request reads as on request, and shows a non-member the ask button and a guest the links",
+         %{organiser: organiser} do
+      ask = event!(organiser, "Ask Supper", "on_request")
+      assert Bonfire.Boundaries.Presets.membership_slug(ask) == "on_request"
+
+      {_user, conn} = signed_in()
+
+      conn
+      |> open(ask)
+      |> assert_has("[data-role=rsvp_going]", text: "Ask to attend")
+
+      build_conn()
+      |> open(ask)
+      |> assert_has("a[data-role=rsvp_going][href^='/remote_interaction?type=join']")
+    end
+
+    test "invite only reads as invite only", %{organiser: organiser} do
+      invite_only = event!(organiser, "Guest List Supper", "invite_only")
+
+      assert Bonfire.Boundaries.Presets.membership_slug(invite_only) == "invite_only"
+    end
+
+    test "invite only shows a signed-in non-member no ask to attend and no join button",
+         %{organiser: organiser} do
+      invite_only = event!(organiser, "Guest List Supper", "invite_only")
+      {_user, conn} = signed_in()
+
+      conn
+      |> open(invite_only)
+      |> assert_has("[data-id=event_preview]", text: "Guest List Supper")
+      |> refute_has("[data-role=rsvp_going]", text: "Ask to attend")
+      |> refute_has("[data-role=rsvp_going]")
+      |> refute_has("[data-role=event_rsvp]")
+    end
+
+    test "invite only shows a guest no remote interaction links", %{organiser: organiser} do
+      invite_only = event!(organiser, "Guest List Supper", "invite_only")
+
+      build_conn()
+      |> open(invite_only)
+      |> assert_has("[data-id=event_preview]", text: "Guest List Supper")
+      |> refute_has("a[data-role=rsvp_going]")
+      |> refute_has("a[data-role=rsvp_interested]")
+      |> refute_has("a[data-role=rsvp_not_going]")
+    end
+  end
+
+  # the four ways to take part, each on a public event: open and on request are made as the composer makes them, the others by applying the membership after, as an invite only event is made above
+  defp events_by_membership!(organiser) do
+    closed = fn name, membership ->
+      event = event!(organiser, name, nil)
+
+      :ok =
+        Bonfire.Boundaries.Dimensions.apply_membership(event, membership,
+          skip_boundary_check: true
+        )
+
+      event
+    end
+
+    %{
+      "open" => event!(organiser, "Open Supper", "open"),
+      "on_request" => event!(organiser, "Request Supper", "on_request"),
+      "local:members" => closed.("Locals Supper", "local:members"),
+      "invite_only" => closed.("Invited Supper", "invite_only")
+    }
+  end
+
+  describe "the membership read from a set of ACL ids" do
+    test "gives the slug the event's own ACLs give, for each way to take part", %{
+      organiser: organiser
+    } do
+      for {slug, event} <- events_by_membership!(organiser) do
+        acl_ids =
+          Bonfire.Boundaries.Controlleds.list_acl_ids_on_objects([event]) |> Map.get(event.id)
+
+        assert Bonfire.Boundaries.Presets.membership_slug(event) == slug,
+               "control: #{slug} event reads as #{slug}"
+
+        assert Bonfire.Boundaries.Presets.membership_slug_from_acl_ids(acl_ids) == slug
+      end
+    end
+  end
+
+  describe "the cards of several events, as a feed loads their boundaries" do
+    # the SQL of every query run while `fun` runs, in any process (this file is not async)
+    defp sql_run(fun) do
+      table = :ets.new(:sql_run, [:public, :bag])
+      handler_id = "sql-run-#{inspect(self())}"
+      repo_event = Bonfire.Common.Config.repo().config()[:telemetry_prefix] ++ [:query]
+
+      :telemetry.attach(
+        handler_id,
+        repo_event,
+        fn _event, _measurements, meta, _config ->
+          if is_binary(meta[:query]), do: :ets.insert(table, {:sql, meta[:query]})
+        end,
+        nil
+      )
+
+      try do
+        result = fun.()
+        {result, :ets.lookup(table, :sql) |> MapSet.new(&elem(&1, 1))}
+      after
+        :telemetry.detach(handler_id)
+      end
+    end
+
+    # the cards the way a feed hands them to `preload_boundaries/2`
+    defp cards(events, viewer) do
+      events
+      |> Enum.map(&{%{object: &1}, %Phoenix.LiveView.Socket{}})
+      |> Bonfire.Boundaries.LiveHandler.preload_boundaries(current_user: viewer)
+    end
+
+    defp assert_cards_carry_membership(events, viewer) do
+      {loaded, queries} =
+        Bonfire.Common.Testing.count_queries(fn -> cards(Map.values(events), viewer) end)
+
+      for {assigns, _socket} <- loaded do
+        slug =
+          Enum.find_value(events, fn {slug, event} -> event.id == assigns.object.id && slug end)
+
+        assert Bonfire.Boundaries.Presets.membership_slug_from_acl_ids(
+                 assigns.object_boundary.membership_acl_ids
+               ) == slug
+      end
+
+      {_, queries_for_one} =
+        Bonfire.Common.Testing.count_queries(fn -> cards([events["open"]], viewer) end)
+
+      assert queries == queries_for_one, "one query for the cards, however many events"
+    end
+
+    test "a guest's event cards each carry the membership of their event, in the queries one card takes",
+         %{organiser: organiser} do
+      assert_cards_carry_membership(events_by_membership!(organiser), nil)
+    end
+
+    test "a signed-in viewer's event cards carry it too", %{organiser: organiser} do
+      assert_cards_carry_membership(events_by_membership!(organiser), elem(signed_in(), 0))
+    end
+
+    test "a card for something that is not an event has no membership in its boundary", %{
+      organiser: organiser
+    } do
+      {:ok, post} =
+        Bonfire.Posts.publish(
+          current_user: organiser,
+          post_attrs: %{post_content: %{html_body: "not an event"}},
+          boundary: "public"
+        )
+
+      [{assigns, _}] = cards([post], nil)
+
+      refute Map.has_key?(assigns.object_boundary, :membership_acl_ids)
+    end
+
+    test "a guest on an event's page is shown the links of an open event with no query for its ACLs",
+         %{organiser: organiser} do
+      events = events_by_membership!(organiser)
+
+      # the queries of the per-event lookup, both ways it can be asked
+      {_, lookup} =
+        sql_run(fn ->
+          Bonfire.Boundaries.Presets.membership_slug(%Bonfire.Gatherings.Event{
+            id: events["open"].id
+          })
+
+          Bonfire.Boundaries.Presets.membership_slug(%{id: events["open"].id})
+        end)
+
+      assert MapSet.size(lookup) > 0, "control: the lookup is seen"
+
+      {session, page} = sql_run(fn -> open(build_conn(), events["open"]) end)
+
+      assert_has(session, "a[data-role=rsvp_going][href*='id=#{events["open"].id}']")
+      assert MapSet.disjoint?(lookup, page)
+    end
   end
 
   test "another signed-in user sees the counts, and not who answered", %{event: event} do

@@ -64,6 +64,16 @@ defmodule Bonfire.Gatherings.Web.EventRSVPLive do
     ]
   end
 
+  @doc "Where a visitor who is not signed in goes to answer: the remote interaction page, to join from their own instance, which looks the event up by its id."
+  def remote_interaction_url(object, context) do
+    Bonfire.UI.Common.remote_interaction_url(
+      "join",
+      e(object, :post_content, :name, nil) || e(object, :name, nil),
+      id(object),
+      context
+    )
+  end
+
   @doc "What a button says: going is \"Ask to attend\" where the viewer may only ask, and \"Requested\" once they have."
   def button_label(:going, _text, _ask_to_attend, true), do: l("Requested")
   def button_label(:going, _text, true, _my_request), do: l("Ask to attend")
