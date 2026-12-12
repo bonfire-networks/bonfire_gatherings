@@ -153,7 +153,9 @@ defmodule Bonfire.Gatherings.Web.Preview.EventLive do
     case Bonfire.Common.Utils.maybe_apply(
            Bonfire.Tag.TextContent.Formatter,
            :url_link_parts,
-           [url], fallback_return: nil) do
+           [url],
+           fallback_return: nil
+         ) do
       {text, attrs} when is_binary(text) -> {text, Map.new(attrs)[:rel] || "noopener nofollow"}
       _ -> {url, "noopener nofollow"}
     end
