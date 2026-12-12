@@ -5,7 +5,7 @@
       {l("Event")}
     </div>
     <h2 class="mt-2 font-medium text-base-content">
-      {name(@object) || l("Untitled event")}
+      {title(@object)}
     </h2>
   </div>
 {#elseif @viewing_main_object}
@@ -28,7 +28,7 @@
 
     <div class="flex flex-col gap-1.5">
       <h1 class="type-page-title">
-        {name(@object) || l("Untitled event")}
+        {title(@object)}
       </h1>
       {#case host_name(@object, @activity)}
         {#match nil}
@@ -40,7 +40,7 @@
     </div>
 
     <div class="flex flex-col gap-3">
-      {#case starts(@object)}
+      {#case starts(@object, @__context__)}
         {#match nil}
         {#match start}
           <div data-role="event_time" class="flex items-center gap-3">
@@ -55,10 +55,53 @@
                   <span class="text-base font-bold text-base-content">{c.day}</span>
                 </div>
             {/case}
-            <time datetime={start.iso} class="flex flex-col">
-              <span class="type-meta font-medium text-base-content">{DatesTimes.format_day(start)}</span>
-              <span class="type-meta text-muted">{DatesTimes.format_time_range(start, ends(@object)) || l("All day")}</span>
-            </time>
+            {#if browser_zone?(@object, @__context__)}
+              {!-- an online event for someone whose zone the server doesn't know (a guest): the browser rewrites the times in its own zone --}
+              <div class="flex flex-col type-meta text-base-content">
+                <Bonfire.UI.Common.DateTimeLive
+                  date={start.iso}
+                  format={:datetime}
+                  timezone={timezone(@object)}
+                />
+                {#case ends(@object, @__context__)}
+                  {#match nil}
+                  {#match finish}
+                    {!-- an end that is words (midnight, the end of a later day) is the event's own, only a clock end is converted --}
+                    {#case DatesTimes.end_words(start, finish)}
+                      {#match nil}
+                        <span class="text-muted">
+                          → <Bonfire.UI.Common.DateTimeLive
+                            date={finish.iso}
+                            format={:datetime}
+                            timezone={timezone(@object)}
+                          />
+                        </span>
+                      {#match words}
+                        <span class="text-muted">{words}</span>
+                    {/case}
+                {/case}
+                <span :if={starts_today?(@object, @__context__)} class="text-muted">
+                  <Bonfire.UI.Common.DateTimeLive date={start.iso} />
+                </span>
+              </div>
+            {#else}
+              <time datetime={start.iso} class="flex flex-col">
+                {!-- beside the date chip, a day this week needs only its name --}
+                <span class="type-meta font-medium text-base-content">{DatesTimes.short_day(start)}</span>
+                <span class="type-meta text-muted">
+                  {DatesTimes.format_time_range(start, ends(@object, @__context__),
+                    hour_cycle: Bonfire.UI.Common.DateTimeLive.hour_cycle(@__context__)
+                  ) || l("All day")}
+                  <span
+                    :if={DatesTimes.zone_label(start, ends(@object, @__context__))}
+                    data-role="event_zone"
+                    class="text-subtle"
+                  >{DatesTimes.zone_label(start, ends(@object, @__context__))}</span>
+                  {!-- today: the time left or gone too, kept up to date in the browser --}
+                  <span :if={starts_today?(@object, @__context__)}>· <Bonfire.UI.Common.DateTimeLive date={start.iso} /></span>
+                </span>
+              </time>
+            {/if}
           </div>
       {/case}
 
@@ -88,33 +131,40 @@
                       <#Icon iconify="ph:arrow-up-right" class="size-3.5 text-muted" />
                     </a>
                   {#match url}
+                    {#case link_parts(url)}
+                      {#match {text, rel}}
+                        <a
+                          data-role="event_place"
+                          href={url}
+                          target="_blank"
+                          rel={rel}
+                          class="group flex items-center gap-1 type-meta font-medium text-base-content hover:underline"
+                        >
+                          <span class="truncate">{text}</span>
+                          <#Icon iconify="ph:arrow-up-right" class="size-3.5 text-muted" />
+                        </a>
+                    {/case}
+                {/case}
+              {/if}
+              {#if online}
+                {#case link_parts(online)}
+                  {#match {text, rel}}
                     <a
-                      data-role="event_place"
-                      href={url}
+                      data-role="event_online"
+                      href={online}
                       target="_blank"
-                      rel="noopener nofollow"
-                      class="group flex items-center gap-1 type-meta font-medium text-base-content hover:underline"
+                      rel={rel}
+                      class={
+                        "group flex items-center gap-1 type-meta hover:underline",
+                        "font-medium text-base-content": !place,
+                        "text-muted": place
+                      }
                     >
-                      <span class="truncate">{place}</span>
+                      <span class="truncate">{l("Online")} · {text}</span>
                       <#Icon iconify="ph:arrow-up-right" class="size-3.5 text-muted" />
                     </a>
                 {/case}
               {/if}
-              <a
-                :if={online}
-                data-role="event_online"
-                href={online}
-                target="_blank"
-                rel="noopener nofollow"
-                class={
-                  "group flex items-center gap-1 type-meta hover:underline",
-                  "font-medium text-base-content": !place,
-                  "text-muted": place
-                }
-              >
-                {l("Online")}
-                <#Icon iconify="ph:arrow-up-right" class="size-3.5 text-muted" />
-              </a>
             </div>
           </div>
       {/case}
@@ -132,7 +182,7 @@
           class="btn btn-sm border-base-content bg-base-content text-base-100 hover:opacity-90"
         >
           <#Icon iconify="ph:ticket" class="size-4" />
-          {l("Join on their site")}
+          {l("Register on their site")}
         </a>
     {/case}
 
@@ -183,7 +233,7 @@
           "text-xl": @viewing_main_object,
           "text-lg": !@viewing_main_object
         }>
-          {name(@object) || l("Untitled event")}
+          {title(@object)}
         </h2>
       </LinkLive>
 

@@ -1,16 +1,21 @@
-{#case @show_time && EventLive.starts(@object)}
+{#case @show_time && EventLive.starts(@object, @__context__)}
   {#match false}
   {#match nil}
   {#match start}
     <div data-role="event_time" class="flex items-start gap-2 mt-3">
       <#Icon iconify="ph:calendar-blank-bold" class="size-4 mt-0.5 shrink-0 text-muted" />
       <time datetime={start.iso} class="text-sm text-base-content leading-snug">
-        {#if @time_only}
-          {DatesTimes.format_time_range(start, EventLive.ends(@object)) || l("All day")}
-        {#else}
-          {DatesTimes.format_range(start, EventLive.ends(@object))}
-        {/if}
+        {!-- beside the date chip the day is already shown, so only Today, Tomorrow or Yesterday leads the times --}
+        {#if !@time_only && DatesTimes.relative_day(start)}{DatesTimes.relative_day(start)} ·
+        {/if}{DatesTimes.format_time_range(start, EventLive.ends(@object, @__context__),
+          hour_cycle: Bonfire.UI.Common.DateTimeLive.hour_cycle(@__context__)
+        ) || l("All day")}
       </time>
+      <span
+        :if={DatesTimes.zone_label(start, EventLive.ends(@object, @__context__))}
+        data-role="event_zone"
+        class="text-sm text-subtle leading-snug"
+      >{DatesTimes.zone_label(start, EventLive.ends(@object, @__context__))}</span>
     </div>
 {/case}
 
@@ -35,23 +40,30 @@
                 class="text-sm text-base-content hover:text-primary hover:underline transition-colors"
               >{place}</a>
             {#match url}
-              <a
-                data-role="event_place"
-                href={url}
-                target="_blank"
-                rel="noopener nofollow"
-                class="text-sm text-base-content hover:text-primary hover:underline transition-colors truncate"
-              >{place}</a>
+              {#case EventLive.link_parts(url)}
+                {#match {text, rel}}
+                  <a
+                    data-role="event_place"
+                    href={url}
+                    target="_blank"
+                    rel={rel}
+                    class="text-sm text-base-content hover:text-primary hover:underline transition-colors truncate"
+                  >{text}</a>
+              {/case}
           {/case}
         {/if}
-        <a
-          :if={online}
-          data-role="event_online"
-          href={online}
-          target="_blank"
-          rel="noopener nofollow"
-          class="text-sm text-base-content hover:text-primary hover:underline transition-colors"
-        >{l("Online")}</a>
+        {#if online}
+          {#case EventLive.link_parts(online)}
+            {#match {text, rel}}
+              <a
+                data-role="event_online"
+                href={online}
+                target="_blank"
+                rel={rel}
+                class="text-sm text-base-content hover:text-primary hover:underline transition-colors truncate"
+              >{l("Online")} · {text}</a>
+          {/case}
+        {/if}
       </div>
     </div>
 {/case}

@@ -518,7 +518,7 @@ defmodule Bonfire.Gatherings.EventsTest do
     refute Bonfire.Social.FeedLoader.feed_contains?(filtered, post, current_user: user)
   end
 
-  test "a feed loads what the event card needs, but not the links kept in extra_info (for the event's page only)" do
+  test "a feed loads what the event card needs, including the links kept in extra_info (the online address decides the time zone shown)" do
     user = fake_user!()
 
     event =
@@ -544,6 +544,6 @@ defmodule Bonfire.Gatherings.EventsTest do
 
     # control: the card's own preloads are there
     assert %Bonfire.Data.Social.PostContent{} = object.post_content
-    assert %Ecto.Association.NotLoaded{} = object.extra_info
+    assert %{info: %{"online_address" => "https://meet.example.local/r"}} = object.extra_info
   end
 end

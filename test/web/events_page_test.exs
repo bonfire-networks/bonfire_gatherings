@@ -55,7 +55,7 @@ defmodule Bonfire.Gatherings.Web.EventsPageTest do
     |> refute_has("[data-id=multimedia_list]")
   end
 
-  test "a card shows the event's online link beside its place, which a feed card does not load",
+  test "a card shows the event's online link beside its place, on the events page and in a feed",
        %{
          conn: conn,
          me: me
@@ -74,12 +74,12 @@ defmodule Bonfire.Gatherings.Web.EventsPageTest do
       text: "The Old Barn"
     )
     |> assert_has(
-      "[data-id=event_preview] [data-role=event_where] a[data-role=event_online][href='https://meet.example.local/room'][target=_blank][rel='noopener nofollow']"
+      "[data-id=event_preview] [data-role=event_where] a[data-role=event_online][href='https://meet.example.local/room'][target=_blank][rel='nofollow noopener ugc']"
     )
     |> visit("/feed")
     |> wait_async()
     |> assert_has("[data-id=event_preview] [data-role=event_place]", text: "The Old Barn")
-    |> refute_has("[data-role=event_online]")
+    |> assert_has("[data-id=event_preview] a[data-role=event_online]")
   end
 
   test "lists the earliest start first", %{conn: conn, me: me} do
@@ -374,7 +374,7 @@ defmodule Bonfire.Gatherings.Web.EventsPageTest do
       |> visit("/events")
       |> wait_async()
       |> assert_has(
-        "[data-layout=list] [data-role=event_where] a[data-role=event_place][href='https://meet.jit.si/abc'][target=_blank][rel='noopener nofollow']"
+        "[data-layout=list] [data-role=event_where] a[data-role=event_place][href='https://meet.jit.si/abc'][target=_blank][rel='nofollow noopener ugc']"
       )
       |> assert_has(
         "[data-layout=list] [data-role=event_where] a[data-role=event_online][href='https://meet.example.local/room']"
@@ -406,7 +406,7 @@ defmodule Bonfire.Gatherings.Web.EventsPageTest do
       |> visit("/events")
       |> wait_async()
       |> assert_has(
-        "[data-layout=tile] [data-role=event_where] a[data-role=event_online][href='https://meet.example.local/room'][target=_blank][rel='noopener nofollow']"
+        "[data-layout=tile] [data-role=event_where] a[data-role=event_online][href='https://meet.example.local/room'][target=_blank][rel='nofollow noopener ugc']"
       )
       |> assert_has(
         "[data-layout=tile] a[data-role=event_place][href^='https://www.openstreetmap.org/search']",

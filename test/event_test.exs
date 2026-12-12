@@ -81,6 +81,42 @@ defmodule Bonfire.Gatherings.EventTest do
     assert geolocation_id == geolocation.id
   end
 
+  describe "maybe_virtual_event?/1" do
+    defp with_place(name, address \\ nil),
+      do: %{primary_geolocation: %{geolocation: %{name: name, mappable_address: address}}}
+
+    defp with_online(url), do: %{extra_info: %{info: %{"online_address" => url}}}
+
+    test "an event with an online address is virtual" do
+      assert Event.maybe_virtual_event?(with_online("https://meet.example.local/room"))
+    end
+
+    test "an event whose place is named by, or has the address of, a link is virtual" do
+      assert Event.maybe_virtual_event?(with_place("https://meet.example.local/room"))
+
+      assert Event.maybe_virtual_event?(
+               with_place("Meeting room", "https://meet.example.local/r")
+             )
+    end
+
+    test "a place with a plain name is not virtual" do
+      refute Event.maybe_virtual_event?(with_place("Via Baltea 3, Torino"))
+      refute Event.maybe_virtual_event?(with_place("Town hall", "Main street 1"))
+    end
+
+    test "an online address and a place together is virtual (hybrid)" do
+      assert Event.maybe_virtual_event?(
+               Map.merge(with_place("Town hall"), with_online("https://meet.example.local/room"))
+             )
+    end
+
+    test "an event with neither, or an unsafe online address, is not virtual" do
+      refute Event.maybe_virtual_event?(%{})
+      refute Event.maybe_virtual_event?(nil)
+      refute Event.maybe_virtual_event?(with_online("javascript:alert(1)"))
+    end
+  end
+
   describe "the links in extra_info" do
     @begins %{has_beginning: ~U[2027-05-01 18:00:00.000000Z]}
 

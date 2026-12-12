@@ -218,7 +218,7 @@ defmodule Bonfire.Gatherings.Web.EventsLive do
         lat: lat,
         long: long,
         name:
-          "<a href=\"#{esc.(path(event))}\"><strong>#{esc.(EventLive.name(event) || l("Untitled event"))}</strong></a>" <>
+          "<a href=\"#{esc.(path(event))}\"><strong>#{EventLive.name(event) || esc.(l("Untitled event"))}</strong></a>" <>
             if(place = EventLive.place(event), do: "<br>#{esc.(place)}", else: "")
       }
       |> Map.merge(topic_pin(event, exclude_category_id))
@@ -711,11 +711,7 @@ defmodule Bonfire.Gatherings.Web.EventsLive do
         events,
         # the tags' colours and icons are their own settings: a parent's colour is not loaded here, so a topic with none of its own shows its hashed one
         EventLive.card_preloads() ++
-          [
-            # their online link, shown beside the place (one batched query for the page; feeds don't load it)
-            :extra_info,
-            peered: []
-          ]
+          [peered: []]
       )
 
     socket =

@@ -9,6 +9,7 @@ defmodule Bonfire.Gatherings.Event do
     table_id: "7EVENTSANDGATHER1NGS0F0VR0",
     source: "bonfire_gatherings_event"
 
+  use Bonfire.Common.E
   alias Bonfire.Gatherings.Event
   alias Needle.Changesets
 
@@ -44,6 +45,29 @@ defmodule Bonfire.Gatherings.Event do
   end
 
   def web_urls(_), do: %{}
+
+  @doc """
+  Whether the event takes place online, so it may be shown in the viewer's time zone: it has an online address (a hybrid event too), or its place is named by, or has the address of, a link (eg. a link typed in the create form's place field, or on an older or federated event). Reads the event's `extra_info` and `primary_geolocation` (with its `geolocation`) as loaded; it loads nothing.
+  """
+  def maybe_virtual_event?(event) do
+    online_address?(event) or place_is_link?(event)
+  end
+
+  defp online_address?(event) do
+    event
+    |> e(:extra_info, :info, nil)
+    |> web_urls()
+    |> Map.has_key?("online_address")
+  end
+
+  defp place_is_link?(event) do
+    geo = e(event, :primary_geolocation, :geolocation, nil)
+
+    Enum.any?(
+      [e(geo, :name, nil), e(geo, :mappable_address, nil)],
+      &Bonfire.Common.URIs.web_link/1
+    )
+  end
 
   @doc "The stored keys of the links `web_urls/1` keeps."
   def url_keys, do: Enum.map(@url_keys, &elem(&1, 0))

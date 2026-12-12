@@ -45,7 +45,7 @@
   </div>
 
   {!-- under a heading that gives the day, the time in the date chip's place --}
-  {#case not @show_date_chip && Bonfire.Gatherings.Web.Preview.EventLive.starts(@object)}
+  {#case not @show_date_chip && Bonfire.Gatherings.Web.Preview.EventLive.starts(@object, @__context__)}
     {#match start}
       {#if start}
         <time
@@ -59,14 +59,14 @@
           {!-- the times, and the time zone on a line of its own --}
           {#case DatesTimes.format_time_range(
               start,
-              Bonfire.Gatherings.Web.Preview.EventLive.ends(@object),
-              with_offset: false
+              Bonfire.Gatherings.Web.Preview.EventLive.ends(@object, @__context__),
+              hour_cycle: Bonfire.UI.Common.DateTimeLive.hour_cycle(@__context__)
             )}
             {#match nil}
               <span>{l("All day")}</span>
             {#match times}
               <p>{times}</p>
-              <p class="text-xs font-normal text-muted">{DatesTimes.offset_label(start)}</p>
+              <p class="text-xs font-normal text-muted">{DatesTimes.zone_label(start, Bonfire.Gatherings.Web.Preview.EventLive.ends(@object, @__context__))}</p>
           {/case}
         </time>
       {/if}
@@ -74,7 +74,7 @@
 
   {#if @show_date_chip}
     <Bonfire.Gatherings.Web.Preview.EventDateChipLive
-      starts={Bonfire.Gatherings.Web.Preview.EventLive.starts(@object)}
+      starts={Bonfire.Gatherings.Web.Preview.EventLive.starts(@object, @__context__)}
       class={[
         "absolute bg-base-100 ring-1 ring-base-content/10 shadow-md px-3 py-1.5 min-w-12",
         @chip_position_class

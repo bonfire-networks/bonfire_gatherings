@@ -63,6 +63,79 @@ defmodule Bonfire.Gatherings.Web.CreateEventTest do
     assert event.primary_geolocation.geolocation.name == "Via Baltea 3, Torino"
   end
 
+  test "a name with an apostrophe is stored as typed and shown as typed on the event page and in the feed" do
+    allow_creating(true)
+    account = fake_account!()
+    user = fake_user!(account)
+    conn = conn(user: user, account: account)
+
+    {:noreply, _} =
+      LiveHandler.handle_event(
+        "create_event",
+        params(%{"post" => %{"post_content" => %{"name" => "Let's meet!"}}}),
+        socket(user)
+      )
+
+    %{edges: [event]} = Events.list_upcoming(current_user: user)
+    event = repo().maybe_preload(event, :post_content)
+
+    # control: a post's title goes through the same pipeline, and is stored the same way (as HTML), then rendered as HTML
+    {:ok, post} =
+      Bonfire.Posts.publish(
+        current_user: user,
+        post_attrs: %{post_content: %{name: "Let's meet!", html_body: "hi"}},
+        boundary: "public"
+      )
+
+    post = repo().maybe_preload(post, :post_content)
+    assert event.post_content.name == post.post_content.name
+
+    conn
+    |> visit("/discussion/#{event.id}")
+    |> wait_async()
+    |> assert_has("[data-id=event_preview]", text: "Let's meet!")
+    |> refute_has("[data-id=event_preview]", text: "&#39;")
+
+    conn
+    |> visit("/feed")
+    |> wait_async()
+    |> assert_has("[data-id=event_preview]", text: "Let's meet!")
+    |> refute_has("[data-id=event_preview]", text: "&#39;")
+  end
+
+  test "a link typed as the place is kept as the online address, with no place made", %{
+    user: user
+  } do
+    allow_creating(true)
+    url = "https://meet.example.local/room"
+
+    {:noreply, _} =
+      LiveHandler.handle_event("create_event", params(%{"place" => url}), socket(user))
+
+    assert [event] = named(user, "Repair café")
+    event = repo().maybe_preload(event, :extra_info)
+    assert event.extra_info.info["online_address"] == url
+    assert is_nil(event.primary_geolocation)
+    assert Bonfire.Gatherings.Event.maybe_virtual_event?(event)
+
+    # control: a plain place is still a place, and no online address
+    {:noreply, _} =
+      LiveHandler.handle_event(
+        "create_event",
+        params(%{
+          "place" => "Via Baltea 3, Torino",
+          "post" => %{"post_content" => %{"name" => "Plain"}}
+        }),
+        socket(user)
+      )
+
+    assert [plain] = named(user, "Plain")
+    plain = repo().maybe_preload(plain, :extra_info)
+    assert plain.primary_geolocation.geolocation.name == "Via Baltea 3, Torino"
+    assert is_nil(plain.extra_info)
+    refute Bonfire.Gatherings.Event.maybe_virtual_event?(plain)
+  end
+
   test "refuses no name, no start, or an end before the start, creating nothing", %{user: user} do
     allow_creating(true)
 

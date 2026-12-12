@@ -373,6 +373,7 @@ defmodule Bonfire.Gatherings.LiveHandler do
     end
   end
 
+  # a link typed as the place is the event's online address, with no place made (so it is not geocoded); anything else is the place
   # defp maybe_put_place(attrs, nil, _user), do: {attrs, nil}
 
   # defp maybe_put_place(attrs, place, user) do

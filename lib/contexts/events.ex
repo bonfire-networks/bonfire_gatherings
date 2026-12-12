@@ -25,6 +25,12 @@ defmodule Bonfire.Gatherings.Events do
   Options: `current_user`, `event_attrs` (`post_content`, `time_span`, optionally `primary_geolocation`), `boundary`, and `membership` (who may attend, a slug of the membership dimension, applied in the transaction that stores the event, so a refused one leaves no event, and before it is sent, as what it says of taking answers is read from it; without one, the creator's default event preset applies, and `false` applies nothing).
   """
   def create(options \\ []) do
+    options =
+      case options[:event_attrs] do
+        nil -> options
+        attrs -> Keyword.put(options, :event_attrs, place_or_online_address(attrs))
+      end
+
     # the Federate act sends an event made here through `ap_publish_activity/4`; one made from an AP object is not built again: a C2S event goes out as the client's document (the act finds it stored, as `ap_object`), and an incoming one has a remote creator, so nothing is sent
     run_epic(:create, options)
     |> tap(fn
@@ -32,6 +38,28 @@ defmodule Bonfire.Gatherings.Events do
       _ -> nil
     end)
   end
+
+  # a place given as a link is where the event happens online: it is kept as its online address, and no place is made (or geocoded) from it
+  defp place_or_online_address(%{place: place} = attrs) when is_binary(place) do
+    case Bonfire.Common.URIs.web_link(place) do
+      nil ->
+        attrs
+
+      url ->
+        attrs
+        |> Map.delete(:place)
+        |> Map.update(:extra_info, %{info: %{"online_address" => url}}, fn extra_info ->
+          Map.update(
+            extra_info,
+            :info,
+            %{"online_address" => url},
+            &Map.put(&1, "online_address", url)
+          )
+        end)
+    end
+  end
+
+  defp place_or_online_address(attrs), do: attrs
 
   # what the upcoming events embed lists may have changed, so its saved copies go (an event passing is not a change: a daily job busts them too, `Bonfire.Gatherings.Workers.BustUpcomingEmbed`)
   defp forget_upcoming_embed,

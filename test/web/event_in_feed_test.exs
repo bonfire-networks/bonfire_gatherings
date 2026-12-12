@@ -31,7 +31,9 @@ defmodule Bonfire.Gatherings.Web.EventInFeedTest do
     |> visit("/feed")
     |> wait_async()
     |> assert_has_or_open_browser("[data-id=event_preview]", text: "Harvest Supper")
-    |> assert_has_or_open_browser("[data-id=event_preview] [data-role=event_time]", text: "2030")
+    |> assert_has_or_open_browser("[data-id=event_preview] [data-role=event_time]",
+      text: "6:00 PM"
+    )
     |> assert_has_or_open_browser("[data-id=event_preview] [data-role=event_place]",
       text: "The Old Barn & Mill #2"
     )
@@ -132,8 +134,8 @@ defmodule Bonfire.Gatherings.Web.EventInFeedTest do
       |> visit("/discussion/#{url_event.id}")
       |> wait_async()
       |> assert_has_or_open_browser(
-        "[data-layout=page] a[data-role=event_place][href='https://meet.jit.si/abc'][target=_blank][rel='noopener nofollow']",
-        text: "https://meet.jit.si/abc"
+        "[data-layout=page] a[data-role=event_place][href='https://meet.jit.si/abc'][target=_blank][rel='nofollow noopener ugc']",
+        text: "meet.jit.si/abc"
       )
       |> visit("/discussion/#{named_event.id}")
       |> wait_async()
@@ -186,7 +188,7 @@ defmodule Bonfire.Gatherings.Web.EventInFeedTest do
         "[data-layout=page] a[data-role=event_register][href='https://tickets.example.local/e/1'][target=_blank][rel='noopener nofollow']"
       )
       |> assert_has_or_open_browser(
-        "[data-layout=page] a[data-role=event_online][href='https://meet.example.local/room'][target=_blank][rel='noopener nofollow']"
+        "[data-layout=page] a[data-role=event_online][href='https://meet.example.local/room'][target=_blank][rel='nofollow noopener ugc']"
       )
     end
 
@@ -201,6 +203,56 @@ defmodule Bonfire.Gatherings.Web.EventInFeedTest do
       |> assert_has_or_open_browser("[data-layout=page]", text: "Harvest Supper")
       |> refute_has("[data-role=event_register]")
       |> refute_has("[data-role=event_online]")
+    end
+  end
+
+  describe "a feed card, beside its date chip," do
+    defp card_at!(user, name, date, time) do
+      {:ok, starts} = DateTime.new(date, time, "Etc/UTC")
+
+      {:ok, _event} =
+        Bonfire.Gatherings.Events.create(
+          current_user: user,
+          boundary: "public",
+          event_attrs: %{
+            post_content: %{name: name},
+            time_span: %{has_beginning: starts, timezone: "Etc/UTC"}
+          }
+        )
+    end
+
+    test "says only the times for a day further away, not the weekday and month the chip has" do
+      account = Fake.fake_account!()
+      user = Fake.fake_user!(account)
+      date = Date.add(Date.utc_today(), 10)
+      card_at!(user, "Far Away Supper", date, ~T[18:00:00])
+
+      conn(user: user, account: account)
+      |> visit("/feed")
+      |> wait_async()
+      |> assert_has_or_open_browser("[data-id=event_preview] [data-role=event_date_chip]")
+      |> assert_has_or_open_browser("[data-id=event_preview] [data-role=event_time]",
+        text: "6:00 PM"
+      )
+      |> refute_has("[data-id=event_preview] [data-role=event_time]",
+        text: Calendar.strftime(date, "%a")
+      )
+      |> refute_has("[data-id=event_preview] [data-role=event_time]",
+        text: Calendar.strftime(date, "%b")
+      )
+    end
+
+    test "leads the times with Today for an event today" do
+      account = Fake.fake_account!()
+      user = Fake.fake_user!(account)
+      card_at!(user, "Tonight Supper", Date.utc_today(), ~T[23:59:00])
+
+      conn(user: user, account: account)
+      |> visit("/feed")
+      |> wait_async()
+      |> assert_has_or_open_browser("[data-id=event_preview] [data-role=event_time]",
+        text: "Today · 11:59 PM"
+      )
     end
   end
 

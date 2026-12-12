@@ -49,6 +49,8 @@ defmodule Bonfire.Gatherings.Web.Preview.EventLive do
     do: [
       :post_content,
       :time_span,
+      # its links (the online address), which also decide whether it's shown in the viewer's time zone
+      :extra_info,
       primary_geolocation: [:geolocation],
       files: [:media]
     ]
@@ -62,10 +64,16 @@ defmodule Bonfire.Gatherings.Web.Preview.EventLive do
           created: [creator: [:profile, :character]]
         ]
 
-  @doc "What the event's own page loads besides `preloads/0`: its links (`extra_info`), which feeds don't show."
-  def extra_preloads, do: [:extra_info]
-
+  # the name as stored: HTML, as for any post's title (`PostContents` escapes `'` to `&#39;`)
   def name(object), do: e(object, :post_content, :name, nil)
+
+  @doc "The name to show in a template: rendered as a post's title is, since it is stored as HTML, so an apostrophe reads as one."
+  def title(object) do
+    case name(object) do
+      nil -> l("Untitled event")
+      name -> rich(name)
+    end
+  end
 
   # the description is the body; the `summary` is shown only for an event with no body, as a remote event's `summary` is often a machine-made when-and-where text for Mastodon (Gancio, Mobilizon, WordPress Event Bridge), not its description
   # TODO: show a real summary too, as a lead above the description on the event's page, hiding one that repeats the description's opening (as those machine-made ones do), or only for local events
@@ -76,27 +84,88 @@ defmodule Bonfire.Gatherings.Web.Preview.EventLive do
     end
   end
 
-  def starts(object),
-    do: DatesTimes.wall_time(e(object, :time_span, :has_beginning, nil), timezone(object))
+  @doc "When the event starts, as `DatesTimes.wall_time/2`: in the event's own zone, or, for an online event (`Bonfire.Gatherings.Event.maybe_virtual_event?/1`) when the viewer's browser zone is known (`client_timezone` in the context, passed as `context`), in that."
+  def starts(object, context \\ nil), do: wall(object, context, :has_beginning)
 
-  def ends(object),
-    do: DatesTimes.wall_time(e(object, :time_span, :has_end, nil), timezone(object))
+  @doc "When the event ends, in the same zone as `starts/2`."
+  def ends(object, context \\ nil), do: wall(object, context, :has_end)
 
-  @doc "Where the event is booked or joined, if its organiser gave one (from `extra_info`, which is not loaded for you)."
+  # in the event's own zone (kept as `:own`, which decides all day, midnight and the end of a later day), or the zone shown for the clock times; a whole-day event is never converted
+  defp wall(object, context, key) do
+    case own_wall(object, key) do
+      nil ->
+        nil
+
+      own ->
+        if all_day?(object) do
+          own
+        else
+          e(object, :time_span, key, nil)
+          |> DatesTimes.wall_time(display_timezone(object, context))
+          |> Map.put(:own, own)
+        end
+    end
+  end
+
+  defp own_wall(object, key),
+    do: DatesTimes.wall_time(e(object, :time_span, key, nil), timezone(object))
+
+  @doc "Whether the event lasts whole days, in its own zone."
+  def all_day?(object),
+    do: DatesTimes.all_day?(own_wall(object, :has_beginning), own_wall(object, :has_end))
+
+  @doc "Whether the clock times of the event are to be rewritten by the browser in its own zone: an online event, for a viewer whose browser zone the server doesn't know (a guest, who has no LiveView socket, or before the socket connects). Not for a whole-day event."
+  def browser_zone?(object, context),
+    do:
+      is_nil(e(context, :client_timezone, nil)) and
+        Bonfire.Gatherings.Event.maybe_virtual_event?(object) and not all_day?(object)
+
+  @doc "Whether the event starts today, where its times are shown (`display_timezone/2`)."
+  def starts_today?(object, context \\ nil) do
+    zone = display_timezone(object, context)
+
+    case {starts(object, context), DatesTimes.wall_time(DateTime.utc_now(), zone)} do
+      {%{local: start}, %{local: now}} -> DateTime.to_date(start) == DateTime.to_date(now)
+      _ -> false
+    end
+  end
+
+  @doc "The zone the event's times are shown in."
+  def display_timezone(object, context \\ nil) do
+    viewer_zone = e(context, :client_timezone, nil)
+
+    if viewer_zone && Bonfire.Gatherings.Event.maybe_virtual_event?(object),
+      do: viewer_zone,
+      else: timezone(object)
+  end
+
+  @doc "Where the event is booked or joined, if its organiser gave one (from `extra_info`, loaded by `preloads/0`)."
   def participation_url(object), do: link_url(object, "external_participation_url")
 
-  @doc "The event's online link, if it has one (from `extra_info`, which is not loaded for you)."
+  @doc "The event's online link, if it has one (from `extra_info`, loaded by `preloads/0`)."
   def online_address(object), do: link_url(object, "online_address")
 
   @doc "The link to open for a place that is named by a web address (eg. `https://meet.jit.si/abc`), `nil` for any other place."
   def place_link(place), do: Bonfire.Common.URIs.web_link(place)
+
+  @doc "A web link as a post prints it, `{text, rel}`: without its scheme and shortened, with the posts' `rel` (the raw link and a plain `rel` if the formatter isn't there)."
+  def link_parts(url) do
+    case Bonfire.Common.Utils.maybe_apply(
+           Bonfire.Tag.TextContent.Formatter,
+           :url_link_parts,
+           [url], fallback_return: nil) do
+      {text, attrs} when is_binary(text) -> {text, Map.new(attrs)[:rel] || "noopener nofollow"}
+      _ -> {url, "noopener nofollow"}
+    end
+  end
 
   # checked again as shown, though it was when stored
   defp link_url(object, key),
     do:
       object |> e(:extra_info, :info, nil) |> Bonfire.Gatherings.Event.web_urls() |> Map.get(key)
 
-  defp timezone(object), do: e(object, :time_span, :timezone, nil)
+  @doc "The event's own zone, if it has one."
+  def timezone(object), do: e(object, :time_span, :timezone, nil)
 
   # @doc "The host's name: the activity subject, else the creator if loaded."
   # def host_name(object, activity \\ nil) do

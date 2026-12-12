@@ -6,7 +6,7 @@
 >
   {!-- narrow: cover on top; from @lg: cover on the right, faded into the text --}
   <div class="flex flex-col p-4 @lg:w-3/5">
-    {#case EventLive.starts(@object)}
+    {#case EventLive.starts(@object, @__context__)}
       {#match nil}
       {#match start}
         {!-- inline, so a long range wraps after "Now ·" --}
@@ -23,11 +23,20 @@
           {/if}
           <time data-role="event_time" datetime={start.iso}>
             {#if @date_in_heading}
-              {DatesTimes.format_time_range(start, EventLive.ends(@object)) || l("All day")}
+              {DatesTimes.format_time_range(start, EventLive.ends(@object, @__context__),
+                hour_cycle: Bonfire.UI.Common.DateTimeLive.hour_cycle(@__context__)
+              ) || l("All day")}
             {#else}
-              {DatesTimes.format_range(start, EventLive.ends(@object))}
+              {DatesTimes.format_range(start, EventLive.ends(@object, @__context__),
+                hour_cycle: Bonfire.UI.Common.DateTimeLive.hour_cycle(@__context__)
+              )}
             {/if}
           </time>
+          <span
+            :if={DatesTimes.zone_label(start, EventLive.ends(@object, @__context__))}
+            data-role="event_zone"
+            class="text-subtle"
+          >{DatesTimes.zone_label(start, EventLive.ends(@object, @__context__))}</span>
         </div>
     {/case}
 
@@ -37,7 +46,7 @@
       class="mt-1 after:absolute after:inset-0 after:rounded-box focus-visible:outline-none! focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-primary"
     >
       <h2 class="type-heading text-base-content text-balance line-clamp-3 @lg:line-clamp-2">
-        {EventLive.name(@object) || l("Untitled event")}
+        {EventLive.title(@object)}
       </h2>
     </LinkLive>
 
@@ -50,24 +59,31 @@
               {#match nil}
                 <span data-role="event_place" class="truncate">{place}</span>
               {#match url}
-                <a
-                  data-role="event_place"
-                  href={url}
-                  target="_blank"
-                  rel="noopener nofollow"
-                  class="relative z-1 truncate hover:underline"
-                >{place}</a>
+                {#case EventLive.link_parts(url)}
+                  {#match {text, rel}}
+                    <a
+                      data-role="event_place"
+                      href={url}
+                      target="_blank"
+                      rel={rel}
+                      class="relative z-1 truncate hover:underline"
+                    >{text}</a>
+                {/case}
             {/case}
           {/if}
           <span :if={place && online} aria-hidden="true">·</span>
-          <a
-            :if={online}
-            data-role="event_online"
-            href={online}
-            target="_blank"
-            rel="noopener nofollow"
-            class="relative z-1 shrink-0 hover:underline"
-          >{l("Online")}</a>
+          {#if online}
+            {#case EventLive.link_parts(online)}
+              {#match {text, rel}}
+                <a
+                  data-role="event_online"
+                  href={online}
+                  target="_blank"
+                  rel={rel}
+                  class="relative z-1 truncate hover:underline"
+                >{l("Online")} · {text}</a>
+            {/case}
+          {/if}
           <span :if={host && (place || online)} aria-hidden="true">·</span>
           {!-- the place truncates before the host --}
           <span :if={host} data-role="event_host" class="shrink-0 max-w-1/2 truncate">{l("Hosted by %{name}", name: host)}</span>
