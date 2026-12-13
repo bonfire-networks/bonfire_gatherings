@@ -47,17 +47,28 @@ defmodule Bonfire.Gatherings.EventPlaceGeocodingTest do
     assert :meck.num_calls(Bonfire.Geolocate.Geocode, :coordinates, ["The Mansion, Totnes"]) == 1
   end
 
-  for {label, place} <- [{"a non-place name", "Online"}, {"a URL", "https://meet.jit.si/x"}] do
-    test "#{label} given as the place is kept as text, but not geocoded" do
-      :meck.expect(Bonfire.Geolocate.Geocode, :coordinates, fn _query ->
-        {:ok, %{lat: 50.4319, lon: -3.6837}}
-      end)
+  test "a non-place name given as the place is kept as text, but not geocoded" do
+    :meck.expect(Bonfire.Geolocate.Geocode, :coordinates, fn _query ->
+      {:ok, %{lat: 50.4319, lon: -3.6837}}
+    end)
 
-      place = unquote(place)
-      event = create_with_place!(place)
+    event = create_with_place!("Online")
 
-      assert %{primary_geolocation: %{geolocation: %{name: ^place, geom: nil}}} = event
-      assert :meck.num_calls(Bonfire.Geolocate.Geocode, :coordinates, :_) == 0
-    end
+    assert %{primary_geolocation: %{geolocation: %{name: "Online", geom: nil}}} = event
+    assert :meck.num_calls(Bonfire.Geolocate.Geocode, :coordinates, :_) == 0
+  end
+
+  test "a URL given as the place is kept as the online address of the event, with no place and no geocoding" do
+    :meck.expect(Bonfire.Geolocate.Geocode, :coordinates, fn _query ->
+      {:ok, %{lat: 50.4319, lon: -3.6837}}
+    end)
+
+    event =
+      create_with_place!("https://meet.jit.si/x")
+      |> Repo.preload(:extra_info)
+
+    assert %{extra_info: %{info: %{"online_address" => "https://meet.jit.si/x"}}} = event
+    assert is_nil(event.primary_geolocation)
+    assert :meck.num_calls(Bonfire.Geolocate.Geocode, :coordinates, :_) == 0
   end
 end

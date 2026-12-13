@@ -639,7 +639,9 @@ defmodule Bonfire.Gatherings.Web.EventsPageTest do
           type: :label,
           parent_category: Bonfire.Gatherings.EventCategories.events_label()
         },
-        me
+        me,
+        # as the ingest passes it: the poster has no `:create` on the "Events" label
+        skip_parent_create_check: true
       )
 
     event!(me, "Kids Gig", hours(24), nil, %{tags: [topic, label]})

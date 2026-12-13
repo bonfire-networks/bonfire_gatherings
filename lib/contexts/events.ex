@@ -1221,7 +1221,9 @@ defmodule Bonfire.Gatherings.Events do
           type: :label,
           parent_category: fn -> EventCategories.events_label() end
         },
-        creator
+        creator,
+        # the "Events" label is made by the system, not chosen by the poster, who needs no `:create` on it
+        [skip_parent_create_check: true]
       ],
       fallback_return: nil
     )
@@ -1253,7 +1255,9 @@ defmodule Bonfire.Gatherings.Events do
       [
         %{name: EventCategories.label(key), username: EventCategories.username(key)}
         |> Enums.maybe_put(:parent_category, parent),
-        creator
+        creator,
+        # the parent is the configured one or the value's group, made by the code and not chosen by the poster
+        [skip_parent_create_check: true]
       ],
       fallback_return: nil
     )

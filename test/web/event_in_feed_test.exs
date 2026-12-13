@@ -62,7 +62,8 @@ defmodule Bonfire.Gatherings.Web.EventInFeedTest do
       Bonfire.Files.upload(
         Bonfire.Files.ImageUploader,
         user,
-        Bonfire.Files.Simulation.image_file()
+        # other bytes than the cover: the same file uploaded again by the same user gives the same Media back
+        Bonfire.Files.Simulation.icon_file()
       )
 
     {:ok, event} =
