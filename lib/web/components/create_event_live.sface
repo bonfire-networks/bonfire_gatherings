@@ -5,7 +5,6 @@
     for={%{}}
     as={:post}
     submit="Bonfire.Gatherings:create_event"
-    action="Bonfire.Gatherings:create_event"
     opts={
       autocomplete: "off",
       "phx-change": "Bonfire.UI.Common.SmartInput:validate",
