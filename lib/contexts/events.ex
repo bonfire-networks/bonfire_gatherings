@@ -628,7 +628,8 @@ defmodule Bonfire.Gatherings.Events do
       event
       |> repo().maybe_preload([
         :post_content,
-        :media,
+        # with the cover flag of each media (`Bonfire.Files.media_preloader/0`), for the outgoing `image`
+        {:media, maybe_apply(Bonfire.Files, :media_preloader, [], fallback_return: [])},
         :created,
         :sensitive,
         :time_span,
