@@ -43,7 +43,9 @@ defmodule Bonfire.Gatherings.WhoCanInvite do
         [
           name: l("Who can invite people"),
           description:
-            l("Default setting for who can invite more people to the private events you organise."),
+            l(
+              "Default setting for who can invite more people to the private events you organise."
+            ),
           scopes: [:user, :instance],
           type: {:enum, ["organisers", "one_level", "chain"]},
           labels: %{

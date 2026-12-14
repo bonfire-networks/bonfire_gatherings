@@ -1,8 +1,14 @@
 <div id={@id}>
+  {!-- with no box (a viewer who may not answer), the calendar menu stands on its own --}
+  <Bonfire.Gatherings.Web.AddToCalendarLive
+    :if={!(@rsvp_enabled && @counts)}
+    id={"#{@id}_calendar"}
+    object={@object}
+  />
   <div
     :if={@rsvp_enabled && @counts}
     data-role="event_rsvp"
-    class="rounded-box border border-divider bg-base-100 overflow-hidden"
+    class="rounded-box border border-divider bg-base-100"
   >
     <div :if={!current_user_id(@__context__)} class="p-4">
       <div class="grid grid-cols-3 gap-2">
@@ -80,9 +86,17 @@
       </div>
     </div>
 
-    <div class="flex items-center gap-4 px-4 py-2.5 bg-fill border-b border-divider type-caption text-muted">
+    {!-- rounded at the bottom when it is the box's last row, so its background stays inside the box's corners without the box clipping its menus --}
+    <div class="flex items-center gap-4 px-4 py-2.5 bg-fill border-b border-divider last:border-b-0 last:rounded-b-box type-caption text-muted">
       <span data-role="rsvp_count_going">{count_text(@counts, :going)}</span>
       <span data-role="rsvp_count_interested">{count_text(@counts, :interested)}</span>
+      <div class="ml-auto">
+        <Bonfire.Gatherings.Web.AddToCalendarLive
+          id={"#{@id}_calendar"}
+          object={@object}
+          trigger_class="btn btn-ghost btn-xs"
+        />
+      </div>
     </div>
 
     <div

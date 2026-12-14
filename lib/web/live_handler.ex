@@ -9,6 +9,14 @@ defmodule Bonfire.Gatherings.LiveHandler do
   # the answers a button may send, by name (never turn a client string into an atom)
   @answers %{"going" => :going, "interested" => :interested, "not_going" => :not_going}
 
+  # a click on an item of the event page's "Add to calendar" menu (`Bonfire.Gatherings.Web.AddToCalendarLive`, stateless, so the page's socket): moves it to the top of the member's own menu order, with one settings write unless it is already first
+  def handle_event("calendar_used", %{"id" => provider_id}, socket) do
+    case Bonfire.Gatherings.Calendar.move_to_top(provider_id, assigns(socket)[:__context__]) do
+      :ok -> {:noreply, socket}
+      {:error, error} -> {:noreply, assign_error(socket, error)}
+    end
+  end
+
   # from the event page's RSVP block (`Bonfire.Gatherings.Web.EventRSVPLive`, a stateful component, so the socket is its own)
   def handle_event("rsvp", %{"answer" => answer}, socket) when is_map_key(@answers, answer) do
     current_user = current_user_required!(socket)

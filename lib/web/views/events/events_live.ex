@@ -79,7 +79,9 @@ defmodule Bonfire.Gatherings.Web.EventsLive do
        page_info: nil,
        # the map: the box the user has moved it to (nil until they do), and the view it opens on (around the viewer's saved location, if there is one)
        map_bounds: nil,
-       map_fit: nil
+       map_fit: nil,
+       # set by "Reset link" (`Bonfire.Me.Auth.URIAuthToken.LiveHandler`), so "Subscribe in calendar" signs its link again
+       subscription_links_reset: nil
      )}
   end
 
@@ -147,15 +149,13 @@ defmodule Bonfire.Gatherings.Web.EventsLive do
 
   # by a category (with its subtopics' events, as a group's feed has its topics'), a label, or both (events in both)
   def handle_params(params, _uri, socket) do
-    category = params["category_ref"] && find_category!(params["category_ref"], socket)
-    label = params["label_ref"] && find_category!(params["label_ref"], socket)
-
-    tag_groups =
-      [
-        category && [category.id | subtopic_ids(category, socket)],
-        label && [label.id]
-      ]
-      |> Enum.reject(&is_nil/1)
+    %{category: category, tag: label, tags: tag_groups} =
+      case Events.tag_groups(params["category_ref"], params["label_ref"],
+             current_user: current_user(socket)
+           ) do
+        {:ok, found} -> found
+        _ -> raise Bonfire.Fail, :not_found
+      end
 
     {:noreply,
      socket
@@ -186,19 +186,6 @@ defmodule Bonfire.Gatherings.Web.EventsLive do
          map_view?(socket.assigns.live_action)
        )
      )}
-  end
-
-  # a category or label the visitor may see, by username or id, else "not found"
-  defp find_category!(ref, socket) do
-    case maybe_apply(
-           Bonfire.Classify.Categories,
-           :get,
-           [ref, [[:default], current_user: current_user(socket)]],
-           fallback_return: {:error, :not_found}
-         ) do
-      {:ok, category} -> category
-      _ -> raise Bonfire.Fail, :not_found
-    end
   end
 
   @doc """
@@ -254,6 +241,24 @@ defmodule Bonfire.Gatherings.Web.EventsLive do
 
   @doc "The CSS class of the topic's swatch, nil without one."
   def chip_swatch_class(category), do: Bonfire.Common.Swatches.class(chip_colour(category))
+
+  @doc "The feed the page's \"Subscribe in calendar\" is for, as `{feed_name, params}` of `Bonfire.UI.Social.FeedController.feed_path/4`: the events feed (`:my` on My events), with the page's `category` and `tag` (a label) as its params when it has them, which the feed narrows by as the page does (`tag_groups/3`). Limitation: a time (upcoming or past) and the filters the viewer applied are not part of it, as a calendar feed holds upcoming and recent events whatever the page shows."
+  def subscribe_feed(my?, category_ref, label_ref) do
+    {if(my?, do: :my, else: :events),
+     Enums.maybe_put(%{}, "category", category_ref) |> Enums.maybe_put("tag", label_ref)}
+  end
+
+  @doc "The absolute URL of a feed's ICS file (`subscribe_feed/3`), with the viewer's token when signed in (`Bonfire.UI.Social.FeedController.feed_path/4`: one HMAC signature, no query), `nil` when `bonfire_ui_social` is missing. `signed_at` is not used: the page passes a value that changes after a reset (`Bonfire.Me.Auth.URIAuthToken.LiveHandler`), so its template signs again."
+  def subscribe_url(feed_name, params, context, _signed_at \\ nil) do
+    with path when is_binary(path) <-
+           maybe_apply(
+             Bonfire.UI.Social.FeedController,
+             :feed_path,
+             ["ics", feed_name, params, [current_user: current_user(context)]],
+             fallback_return: nil
+           ),
+         do: Bonfire.Common.URIs.based_url(path)
+  end
 
   @doc "The path of a filtered list: by a category, a label, or both, upcoming or past, of all events or (`my?`) of the viewer's."
   def filter_path(category_ref, label_ref, time, my? \\ false, map? \\ false) do
@@ -402,18 +407,6 @@ defmodule Bonfire.Gatherings.Web.EventsLive do
   @doc "The end of a path that keeps to the list being viewed: `/past` on the past one."
   def time_suffix(:past), do: "/past"
   def time_suffix(_upcoming), do: ""
-
-  # the direct subtopics the viewer may see, as a group's page lists them (one level, as there)
-  defp subtopic_ids(category, socket) do
-    maybe_apply(
-      Bonfire.Classify.Categories,
-      :list_tree,
-      [[:default, parent_category: id(category)], [current_user: current_user(socket)]],
-      fallback_return: %{edges: []}
-    )
-    |> e(:edges, [])
-    |> Enums.ids()
-  end
 
   @doc "The username of the local topic of an FEP-8a8e category value: `MUSIC` → `music_events`."
   def category_username(category), do: String.downcase(category) <> "_events"

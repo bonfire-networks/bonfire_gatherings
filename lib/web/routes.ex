@@ -26,6 +26,13 @@ defmodule Bonfire.Gatherings.Web.Routes do
         )
       end
 
+      # an event's iCalendar file, for whoever may read the event (guests too); the viewer is loaded, so what they may read follows their boundaries
+      scope "/", Bonfire.Gatherings.Web do
+        pipe_through([:browser, :load_current_user])
+
+        get("/events/:id/calendar.ics", CalendarController, :download)
+      end
+
       # the events of the people I follow and my own (signed in only), upcoming and past, with the same category and label pages as the list of all events
       scope "/", Bonfire.Gatherings.Web do
         pipe_through(:browser)
