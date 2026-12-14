@@ -32,7 +32,30 @@ defmodule Bonfire.Gatherings.EventPresets do
   @doc "The preset key the person (else the instance) has set as their default, if it names a preset, with no fallback: nil when none is set."
   def explicit_key(context) do
     # saved settings may come back with atom values
-    key = Settings.get(@setting, nil, context) |> maybe_to_string()
+    # the key written out, as the registry drops a key given as a module attribute
+    key =
+      Settings.declare_and_get(
+        [
+          name: l("Default event preset"),
+          description:
+            l(
+              "Who can see and attend the events you create, unless you choose otherwise in the composer. By default it follows your default boundary for posts: public gives Open, local gives Local community, anything else gives Private."
+            ),
+          scopes: [:user, :instance],
+          type: {:enum, ["open", "ask_to_attend", "local_community", "private"]},
+          labels: %{
+            nil => l("Same as my default boundary"),
+            "open" => l("Open"),
+            "ask_to_attend" => l("Ask to attend"),
+            "local_community" => l("Local community"),
+            "private" => l("Private")
+          }
+        ],
+        [:bonfire_gatherings, :default_event_preset],
+        nil,
+        context
+      )
+      |> maybe_to_string()
 
     if key != "" and get(key), do: key
   end

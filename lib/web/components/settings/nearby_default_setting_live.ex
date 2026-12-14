@@ -1,6 +1,6 @@
 defmodule Bonfire.Gatherings.Settings.NearbyDefaultSettingLive do
   @moduledoc """
-  "Events near me by default": the radius Discover's events start within, around the viewer's saved location. An instance's default (in `config :bonfire_gatherings, Bonfire.Gatherings.Events`), and each user's choice (the settings cascade).
+  "Events near me": the radius Discover's events start within, around the viewer's saved location. An instance's default (set on the instance settings page, else in `config :bonfire_gatherings, Bonfire.Gatherings.Events`), and each user's choice (the settings cascade).
 
   The setting holds the radius as the number shown, in the viewer's units (the `:measurement_units` setting, as the Nearby filter row's choices are), or `"anywhere"` for no default filter.
   """
@@ -12,26 +12,34 @@ defmodule Bonfire.Gatherings.Settings.NearbyDefaultSettingLive do
   @keys [Bonfire.Gatherings.Events, :default_nearby_radius]
   @anywhere "anywhere"
 
-  declare_settings(:select, l("Events near me"),
-    keys: [Bonfire.Gatherings.Events, :default_nearby_radius],
-    options:
-      [{"anywhere", l("Anywhere")}] ++
-        Enum.map(Bonfire.Geolocate.FeedFilterNearbyLive.radii(), fn radius ->
-          {radius, l("%{radius} km or mi", radius: radius)}
-        end),
-    default_value: nil,
-    icon: "ph:map-pin-duotone",
-    description:
-      l(
-        "How far from your saved location to include in events listings. In kilometres, or miles if your measurement units are imperial."
-      ),
-    scope: :user,
-    id: "events_default_nearby"
-  )
-
   @doc "The radius setting in kilometres, or nil for Anywhere (or a value that is not a radius)."
   def radius_km(context) do
-    case radius(Settings.get(@keys, nil, context)) do
+    # the key written out, as the registry drops a key given as a module attribute
+    case Settings.declare_and_get(
+           [
+             name: l("Events near me"),
+             description:
+               l(
+                 "How far from your saved location to include in events listings. In kilometres, or miles if your measurement units are imperial."
+               ),
+             scopes: [:user, :instance],
+             # numbers, as `remember/2` writes them; a form's "25" is matched by its text
+             type: {:enum, ["anywhere" | Bonfire.Geolocate.FeedFilterNearbyLive.radii()]},
+             # written out, as the registry keeps only a literal map of `l/1` texts (no bindings): one label per `FeedFilterNearbyLive.radii/0`
+             labels: %{
+               "anywhere" => l("Anywhere"),
+               5 => l("5 km or mi"),
+               10 => l("10 km or mi"),
+               25 => l("25 km or mi"),
+               50 => l("50 km or mi"),
+               100 => l("100 km or mi")
+             }
+           ],
+           [Bonfire.Gatherings.Events, :default_nearby_radius],
+           nil,
+           context
+         )
+         |> radius() do
       radius when is_number(radius) and radius > 0 -> Nearby.to_km(radius, Nearby.units(context))
       _ -> nil
     end

@@ -1,6 +1,6 @@
 defmodule Bonfire.Gatherings.Web.EventsNearbyDefaultTest do
   @moduledoc """
-  The "Events near me by default" setting: Discover (`/events`, in all its views) starts with the Nearby filter on, at the radius the setting holds (in the viewer's units, 50 for an instance), when the viewer has a saved location. My events ignores it, and so does a viewer with no saved location. A radius picked in the Nearby row is remembered as the setting.
+  The "Events near me" setting: Discover (`/events`, in all its views) starts with the Nearby filter on, at the radius the setting holds (in the viewer's units, 50 for an instance), when the viewer has a saved location. My events ignores it, and so does a viewer with no saved location. A radius picked in the Nearby row is remembered as the setting.
   """
   use Bonfire.Gatherings.ConnCase, async: false
   import PhoenixTest
@@ -149,8 +149,8 @@ defmodule Bonfire.Gatherings.Web.EventsNearbyDefaultTest do
       user
       |> as()
       |> visit("/settings/user/bonfire_gatherings")
-      |> assert_has("*", text: "Events near me by default")
-      |> select("Events near me by default", option: "Anywhere")
+      |> assert_has("*", text: "Events near me")
+      |> select("Events near me", option: "Anywhere")
 
       user
       |> page("/events")

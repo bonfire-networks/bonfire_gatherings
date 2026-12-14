@@ -1,14 +1,5 @@
 defmodule Bonfire.Gatherings.RuntimeConfig do
   use Bonfire.Common.Localise
-  import Bonfire.UI.Common.Modularity.DeclareHelpers
-
-  # on: events made here are sent out like posts; off leaves only events arriving over C2S or federation
-  declare_settings(:toggle, l("Event publishing"),
-    keys: [Bonfire.Gatherings.Events, :local_creation],
-    default_value: false,
-    description: l("Users can create events on this instance."),
-    scope: :instance
-  )
 
   @behaviour Bonfire.Common.ConfigModule
   def config_module, do: true

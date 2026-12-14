@@ -37,7 +37,26 @@ defmodule Bonfire.Gatherings.WhoCanInvite do
   def default(%{} = user) do
     # their settings as they are now, which the one who posts over C2S may not have loaded with them (as `Bonfire.Gatherings.Events` does for the default preset)
     user = repo().maybe_preload(user, :settings, force: true)
-    cast(Settings.get(@setting, nil, current_user: user)) || @default
+    # the key written out, as the registry drops a key given as a module attribute
+    cast(
+      Settings.declare_and_get(
+        [
+          name: l("Who can invite people"),
+          description:
+            l("Default setting for who can invite more people to the private events you organise."),
+          scopes: [:user, :instance],
+          type: {:enum, ["organisers", "one_level", "chain"]},
+          labels: %{
+            "organisers" => l("Only organisers"),
+            "one_level" => l("Organisers and the people they invite"),
+            "chain" => l("Anyone invited")
+          }
+        ],
+        [:bonfire_gatherings, :default_who_can_invite],
+        @default,
+        current_user: user
+      )
+    ) || @default
   end
 
   def default(_), do: @default

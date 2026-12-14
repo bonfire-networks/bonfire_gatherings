@@ -549,7 +549,7 @@ defmodule Bonfire.Gatherings.Web.EventsLive do
       else: {:noreply, socket}
   end
 
-  # what Discover starts with: the Nearby filter of the "Events near me by default" setting (nothing on My events, or with no saved location)
+  # what Discover starts with: the Nearby filter of the "Events near me" setting (nothing on My events, or with no saved location)
   defp default_filters(socket, my? \\ nil) do
     with false <- if(is_nil(my?), do: my_view?(socket.assigns.live_action), else: my?),
          user when not is_nil(user) <- current_user(socket),
