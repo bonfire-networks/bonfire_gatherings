@@ -56,12 +56,26 @@ defmodule Bonfire.Gatherings.Web.FeedIcsTest do
       refute body =~ "just a post"
     end
 
+    test "each event names its creator as the organizer, with their profile URL", %{me: me} do
+      event!(me, "Public meetup")
+
+      body = conn() |> get("/feed/local/feed.ics") |> response(200)
+      unfolded = String.replace(body, "\r\n ", "")
+
+      assert unfolded =~
+               ~r/\r\nORGANIZER;CN=[^\r]+:#{Regex.escape(Bonfire.Common.URIs.canonical_url(me))}\r\n/
+
+      refute unfolded =~ "ATTENDEE"
+    end
+
     test "has the headers calendar apps read to name and refresh it", %{me: me} do
       event!(me, "Public meetup")
 
       body = conn() |> get("/feed/local/feed.ics") |> response(200)
 
-      assert body =~ "X-WR-CALNAME:"
+      assert [_, name] = Regex.run(~r/\r\nX-WR-CALNAME:([^\r]+)\r\n/, body)
+      # the standard property (RFC 7986), with the same name, for the apps that read it
+      assert body =~ "\r\nNAME:#{name}\r\n"
       assert body =~ "REFRESH-INTERVAL;VALUE=DURATION:"
       assert body =~ "X-PUBLISHED-TTL:"
     end

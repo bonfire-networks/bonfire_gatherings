@@ -40,7 +40,10 @@ defmodule Bonfire.Gatherings.CalendarIcsTest do
   end
 
   # the unfolded lines of the file
-  defp lines(ics), do: ics |> String.split(~r/\r?\n/, trim: true)
+  defp lines(ics), do: ics |> String.replace("\r\n ", "") |> String.split(~r/\r?\n/, trim: true)
+
+  # the physical lines of the file, with no line ending
+  defp physical_lines(ics), do: ics |> String.split("\r\n")
 
   defp parsed_event(ics), do: ics |> ICal.from_ics() |> Map.fetch!(:events) |> hd()
 
@@ -63,8 +66,8 @@ defmodule Bonfire.Gatherings.CalendarIcsTest do
     assert Enum.count(lines, &(&1 == "BEGIN:VEVENT")) == 1
     assert "END:VCALENDAR" in lines
 
-    host = Bonfire.Common.URIs.base_uri().host
-    assert "UID:#{event.id}@#{host}" in lines
+    assert "UID:#{Bonfire.Common.URIs.canonical_url(event)}" in lines
+    refute Enum.any?(lines, &String.match?(&1, ~r/^UID:[^:]+@/))
     # the same file on each fetch, so a calendar app sees no change
     assert ics == Calendar.to_ics(event)
 
@@ -135,6 +138,50 @@ defmodule Bonfire.Gatherings.CalendarIcsTest do
     assert parsed.location =~ "1 Mill Lane, Springfield"
   end
 
+  test "every line ends with CRLF, and no line is longer than 75 octets", %{user: user} do
+    text = String.duplicate("ab😀éé ", 40)
+
+    ics =
+      user
+      |> event!(%{post_content: %{name: "Garden party", html_body: text}})
+      |> Calendar.to_ics()
+
+    assert String.ends_with?(ics, "\r\n")
+    refute ics |> String.replace("\r\n", "") |> String.contains?("\n")
+
+    physical = physical_lines(ics)
+    assert Enum.all?(physical, &(byte_size(&1) <= 75))
+    # the long description was folded
+    assert Enum.any?(physical, &String.starts_with?(&1, " "))
+  end
+
+  test "a long description unfolds to its line, and no fold splits a character", %{user: user} do
+    text = String.duplicate("ab😀éé ", 40) |> String.trim()
+
+    ics =
+      user
+      |> event!(%{post_content: %{name: "Garden party", html_body: text}})
+      |> Calendar.to_ics()
+
+    assert byte_size(text) > 200
+    assert "DESCRIPTION:#{text}" in lines(ics)
+
+    physical = physical_lines(ics)
+    assert Enum.all?(physical, &String.valid?/1)
+    assert length(physical) > length(lines(ics))
+  end
+
+  test "text keeps the escapes of commas, semicolons, backslashes and newlines", %{user: user} do
+    ics =
+      user
+      |> event!(%{post_content: %{name: ~S|a\b, c; d|, html_body: "Line one\n\nLine two"}})
+      |> Calendar.to_ics()
+
+    assert ~S|SUMMARY:a\\b\, c\; d| in lines(ics)
+    assert Enum.any?(lines(ics), &String.match?(&1, ~r/^DESCRIPTION:.*Line one.*\\n.*Line two/))
+    assert parsed_event(ics).summary == ~S|a\b, c; d|
+  end
+
   test "a list of events is one calendar with a VEVENT each", %{user: user} do
     one = event!(user)
     two = event!(user, %{post_content: %{name: "Second party"}})
@@ -145,5 +192,92 @@ defmodule Bonfire.Gatherings.CalendarIcsTest do
     assert Enum.count(lines, &(&1 == "BEGIN:VEVENT")) == 2
     assert "SUMMARY:Garden party" in lines
     assert "SUMMARY:Second party" in lines
+  end
+
+  test "the UID of a remote event is its own canonical URI, so each instance gives the same one",
+       %{
+         user: user
+       } do
+    remote_uri = "https://remote.local/pub/event/#{Needle.UID.generate()}"
+
+    event = %{
+      event!(user)
+      | peered: %Bonfire.Data.ActivityPub.Peered{canonical_uri: remote_uri}
+    }
+
+    lines = lines(Calendar.to_ics(event))
+
+    assert "UID:#{remote_uri}" in lines
+    refute "UID:#{Bonfire.Common.URIs.canonical_url(%{event | peered: nil})}" in lines
+  end
+
+  describe "the organizer (RFC 5546 section 3.2.1: a published event has one, and no attendees)" do
+    # the event as the download loads it, with its creator
+    defp read!(event, user) do
+      {:ok, event} = Calendar.read(event.id, current_user: user)
+      event
+    end
+
+    defp named_user!(name),
+      do:
+        fake_user!(fake_account!(), %{
+          name: name,
+          username: "organizer_#{System.unique_integer([:positive])}"
+        })
+
+    defp organizer_line(ics), do: Enum.find(lines(ics), &String.starts_with?(&1, "ORGANIZER"))
+
+    test "the VEVENT names its creator and links to their profile, with no ATTENDEE" do
+      user = named_user!("Jane Doe")
+      event = event!(user) |> then(&read!(&1, user))
+      lines = lines(Calendar.to_ics(event))
+
+      assert "ORGANIZER;CN=Jane Doe:#{Bonfire.Common.URIs.canonical_url(user)}" in lines
+      refute Enum.any?(lines, &String.starts_with?(&1, "ATTENDEE"))
+    end
+
+    test "a name with a comma, semicolon or colon is quoted, and a double quote is written as ^'" do
+      user = named_user!("Doe, Jane \"JD\": a;b")
+
+      event = event!(user) |> then(&read!(&1, user))
+
+      assert organizer_line(Calendar.to_ics(event)) ==
+               "ORGANIZER;CN=\"Doe, Jane ^'JD^': a;b\":#{Bonfire.Common.URIs.canonical_url(user)}"
+    end
+
+    test "a creator with no name gives the URL alone", %{user: user} do
+      event = event!(user) |> then(&read!(&1, user))
+      event = put_in(event.created.creator.profile, nil)
+
+      assert organizer_line(Calendar.to_ics(event)) ==
+               "ORGANIZER:#{Bonfire.Common.URIs.canonical_url(user)}"
+    end
+
+    test "an event whose creator is not loaded is still a valid VEVENT, with no ORGANIZER", %{
+      user: user
+    } do
+      lines = lines(Calendar.to_ics(event!(user)))
+
+      assert "BEGIN:VEVENT" in lines
+      assert "END:VEVENT" in lines
+      assert "SUMMARY:Garden party" in lines
+      refute Enum.any?(lines, &String.starts_with?(&1, "ORGANIZER"))
+    end
+
+    test "a remote creator is linked by their own URL" do
+      Tesla.Mock.mock(fn env -> ActivityPub.Test.HttpRequestMock.request(env) end)
+      remote = Bonfire.Social.Fake.fake_remote_user!()
+      me = fake_user!(fake_account!())
+
+      remote =
+        Bonfire.Common.Repo.maybe_preload(remote, [:profile, character: [:peered]])
+
+      event = event!(me) |> then(&read!(&1, me))
+      event = put_in(event.created.creator, remote)
+
+      assert "ORGANIZER;CN=#{remote.profile.name}:#{remote.character.peered.canonical_uri}" in lines(
+               Calendar.to_ics(event)
+             )
+    end
   end
 end

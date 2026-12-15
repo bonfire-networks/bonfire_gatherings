@@ -21,13 +21,19 @@ defmodule Bonfire.Gatherings.Calendar do
       {:ok,
        repo().maybe_preload(
          event,
-         Bonfire.Gatherings.Web.Preview.EventLive.preloads(),
+         ics_preloads(),
          Keyword.take(opts, [:current_user])
        )}
     else
       _ -> {:error, :not_found}
     end
   end
+
+  @doc "What `to_ics/2` reads of an event, for the callers to preload: the card's data (`Bonfire.Gatherings.Web.Preview.EventLive.preloads/0`) and the creator (`created.creator` with their `profile`, `shared_user`, which tells a person from an organisation in their URL, and `character.peered`) for the organizer. Cost: the preload is batched, so it adds the same 6 queries (`created`, `creator`, `profile`, `shared_user`, `character`, `peered`) for one event or for a whole page of them, and one row of each for every different creator."
+  def ics_preloads,
+    do:
+      Bonfire.Gatherings.Web.Preview.EventLive.preloads() ++
+        [created: [creator: [:profile, :shared_user, character: [:peered]]]]
 
   @doc """
   Whether the event lasts whole days, in its own time zone (`time_span.timezone`, else UTC): it starts at midnight and ends at midnight, or the last minute of a day, or has no end (`DatesTimes.all_day?/2`). Reads the event's `time_span` as loaded; it loads nothing, so an event with none loaded is not all day. An event with no start is not all day.
@@ -291,11 +297,11 @@ defmodule Bonfire.Gatherings.Calendar do
   @doc """
   An event, or a list of events, as an iCalendar file (RFC 5545): a `VCALENDAR` (`METHOD:PUBLISH`) with a `VEVENT` for each event that has a start, so the same function serves the file of one event and a calendar to subscribe to. Returns the file as a binary.
 
-  Each `VEVENT` has a `UID` that stays the same (the event's id at this instance's host), a `DTSTAMP` (when the event was made, so the file only changes when the event does), `DTSTART` and `DTEND` in UTC, `SUMMARY`, `DESCRIPTION` as plain text, `LOCATION` (as in `links/1`), `GEO` when the place has coordinates, and `URL`. An all-day event has dates instead, with the day after the last as `DTEND`. An event with no end has no `DTEND` (RFC 5545 reads it as an instant, or for dates as one day), where `links/1` adds a default length.
+  Each `VEVENT` has a `UID` that stays the same: the event's canonical URI (`URIs.canonical_url/1`: the origin's URL for a remote event, ours for a local one), so the same federated event has the same UID from every instance. It has an `ORGANIZER` as iTIP requires of a published event (RFC 5546 section 3.2.1) and no `ATTENDEE`: the creator's profile URL (their own for a remote creator) with their name as `CN`, the URL alone for a creator with no name, and none for an event whose creator is not loaded (`ics_preloads/0`, which costs 6 batched queries). It also has a `DTSTAMP` (when the event was made, so the file only changes when the event does), `DTSTART` and `DTEND` in UTC, `SUMMARY`, `DESCRIPTION` as plain text, `LOCATION` (as in `links/1`), `GEO` when the place has coordinates, and `URL`. An all-day event has dates instead, with the day after the last as `DTEND`. An event with no end has no `DTEND` (RFC 5545 reads it as an instant, or for dates as one day), where `links/1` adds a default length.
 
-  Limitations: times are always UTC (no `VTIMEZONE`), which is right for one-off events but would show recurring events at the wrong hour across a daylight saving change. The `ical` library ends lines with `\\n` rather than CRLF and doesn't fold lines over 75 octets, as the RFC says; most calendar apps take it anyway. It also escapes `,` and `;` in `URL`. Reads the same loaded data as `links/1`.
+  Limitations: the UID changed from the earlier `<id>@<host>`, so calendars already subscribed replace each event once, and importing an older download again duplicates it. The organizer is a profile URL rather than a mailto address, so an app that wants an email to reply to has none. Times are always UTC (no `VTIMEZONE`), which is right for one-off events but would show recurring events at the wrong hour across a daylight saving change. The `ical` library ends lines with CRLF and folds them at 75 octets, without splitting a UTF-8 character (always on, with no option to turn it off). It also escapes `,` and `;` in `URL`. Reads the same loaded data as `links/1`.
 
-  Options, for a calendar to subscribe to: `name` is the calendar's name (`X-WR-CALNAME`, which most apps show for the subscription; text only, `,` `;` and `\\\\` are escaped), and `refresh` (`true`) adds how often to fetch it again (`REFRESH-INTERVAL` and `X-PUBLISHED-TTL`), from `[Bonfire.Gatherings.Calendar, :refresh_interval]` (6 hours by default). This is only a hint: apps decide for themselves (Google fetches about daily whatever it says, Thunderbird every 30 minutes). Without options the file has neither, as for one event.
+  Options, for a calendar to subscribe to: `name` is the calendar's name (`NAME` from RFC 7986, and `X-WR-CALNAME`, which most apps show for the subscription; text only, `,` `;` and `\\\\` are escaped), and `refresh` (`true`) adds how often to fetch it again (`REFRESH-INTERVAL` and `X-PUBLISHED-TTL`), from `[Bonfire.Gatherings.Calendar, :refresh_interval]` (6 hours by default). This is only a hint: apps decide for themselves (Google fetches about daily whatever it says, Thunderbird every 30 minutes). Without options the file has neither, as for one event.
   """
   def to_ics(events, opts \\ []) do
     %ICal{
@@ -308,9 +314,13 @@ defmodule Bonfire.Gatherings.Calendar do
     |> IO.iodata_to_binary()
   end
 
+  # the name as the standard `NAME` (RFC 7986) and as `X-WR-CALNAME`, which older apps read
   defp ics_headers(opts) do
+    name = ics_text(opts[:name])
+
     %{}
-    |> Enums.maybe_put("X-WR-CALNAME", ics_text(opts[:name]))
+    |> Enums.maybe_put("NAME", name)
+    |> Enums.maybe_put("X-WR-CALNAME", name)
     |> Map.merge(if opts[:refresh], do: refresh_headers(), else: %{})
   end
 
@@ -349,7 +359,7 @@ defmodule Bonfire.Gatherings.Calendar do
 
       [
         %ICal.Event{
-          uid: "#{id(event)}@#{URIs.base_uri().host}",
+          uid: URIs.canonical_url(event),
           dtstamp: DatesTimes.date_from_pointer(event) || DateTime.utc_now(),
           dtstart: dtstart,
           dtend: dtend,
@@ -357,11 +367,28 @@ defmodule Bonfire.Gatherings.Calendar do
           description: description(event),
           location: location(event),
           geo: coordinates(event),
-          url: event_url(event)
+          url: event_url(event),
+          custom_properties: organizer(event)
         }
       ]
     else
       _ -> []
+    end
+  end
+
+  # the creator's profile URL as the calendar address (RFC 5545 section 3.3.3 takes any URI, so no email), named by `CN` when they have a name; none for an event whose creator is not loaded
+  defp organizer(event) do
+    with %{} = creator <- e(event, :created, :creator, nil),
+         url when is_binary(url) <- URIs.canonical_url(creator) do
+      params =
+        case e(creator, :profile, :name, nil) do
+          name when is_binary(name) and name != "" -> %{"CN" => name}
+          _ -> %{}
+        end
+
+      %{"ORGANIZER" => %{params: params, value: url}}
+    else
+      _ -> %{}
     end
   end
 

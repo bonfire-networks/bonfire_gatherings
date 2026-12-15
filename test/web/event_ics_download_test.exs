@@ -37,7 +37,7 @@ defmodule Bonfire.Gatherings.Web.EventIcsDownloadTest do
 
     loaded
     |> Bonfire.Common.Repo.maybe_preload(
-      Bonfire.Gatherings.Web.Preview.EventLive.preloads(),
+      Calendar.ics_preloads(),
       current_user: user
     )
     |> Calendar.to_ics()
