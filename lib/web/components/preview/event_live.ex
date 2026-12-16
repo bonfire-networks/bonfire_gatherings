@@ -97,7 +97,7 @@ defmodule Bonfire.Gatherings.Web.Preview.EventLive do
         nil
 
       own ->
-        if all_day?(object) do
+        if Bonfire.Gatherings.Calendar.all_day?(object) do
           own
         else
           e(object, :time_span, key, nil)
@@ -110,15 +110,12 @@ defmodule Bonfire.Gatherings.Web.Preview.EventLive do
   defp own_wall(object, key),
     do: DatesTimes.wall_time(e(object, :time_span, key, nil), timezone(object))
 
-  @doc "Whether the event lasts whole days, in its own zone."
-  def all_day?(object),
-    do: DatesTimes.all_day?(own_wall(object, :has_beginning), own_wall(object, :has_end))
-
   @doc "Whether the clock times of the event are to be rewritten by the browser in its own zone: an online event, for a viewer whose browser zone the server doesn't know (a guest, who has no LiveView socket, or before the socket connects). Not for a whole-day event."
   def browser_zone?(object, context),
     do:
       is_nil(e(context, :client_timezone, nil)) and
-        Bonfire.Gatherings.Event.maybe_virtual_event?(object) and not all_day?(object)
+        Bonfire.Gatherings.Event.maybe_virtual_event?(object) and
+        not Bonfire.Gatherings.Calendar.all_day?(object)
 
   @doc "Whether the event starts today, where its times are shown (`display_timezone/2`)."
   def starts_today?(object, context \\ nil) do

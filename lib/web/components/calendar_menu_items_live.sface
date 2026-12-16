@@ -1,0 +1,18 @@
+{#for {group, items} <- @entries}
+  {#if group}
+    <li>
+      <details data-role="add_group">
+        <summary>{group}</summary>
+        <ul>
+          {#for {provider, href} <- items}
+            <li><a {...item_attrs(provider, href, @__context__, @id)}>{Calendar.provider_name(provider)}</a></li>
+          {/for}
+        </ul>
+      </details>
+    </li>
+  {#else}
+    {#for {provider, href} <- items}
+      <li><a {...item_attrs(provider, href, @__context__, @id)}>{Calendar.provider_name(provider)}</a></li>
+    {/for}
+  {/if}
+{/for}

@@ -18,13 +18,44 @@
         opts={role: "tab", "aria-selected": to_string(@my)}
       >{l("My events")}</LinkLive>
     </div>
-    <Bonfire.Gatherings.Web.EventsLayoutSwitchLive
-      :if={not search_box?(@search_available, @time, @live_action)}
-      value={layout_form(@event_preview, @live_action)[:layout].value}
-      maps={@maps_enabled && !!current_user_id(@__context__)}
-      filters={inline_filters?(@live_action, @event_preview)}
-      filters_open={@filters_open}
-    />
+    <div class="flex items-center gap-2">
+      {#case subscribe_feed(@my, @category_ref, @label_ref)}
+        {#match {feed_name, params}}
+          <Dropdown
+            id="events_subscribe_calendar"
+            position="bottom-end"
+            trigger_class="btn btn-sm btn-outline"
+            label={l("Subscribe in calendar")}
+            wrapper_opts={["data-role": "subscribe_in_calendar"]}
+          >
+            <:trigger>
+              <#Icon iconify="ph:calendar-plus" class="size-4" />
+              {l("Subscribe in calendar")}
+              <#Icon iconify="ph:caret-down-bold" class="size-3" />
+            </:trigger>
+            <Bonfire.Gatherings.Web.SubscribeInCalendarLive
+              id="events_subscribe_calendar"
+              feed_name={feed_name}
+              url={subscribe_url(feed_name, params, @__context__, @subscription_links_reset)}
+            />
+            {!-- for a signed-in user only: the button renders nothing for a guest, who has no token --}
+            <li :if={current_user_id(@__context__)}>
+              <StatelessComponent
+                module={maybe_component(Bonfire.UI.Me.ResetSubscriptionLinkLive, @__context__)}
+                feed_name={feed_name}
+                class="btn btn-ghost btn-sm w-full justify-start text-muted"
+              />
+            </li>
+          </Dropdown>
+      {/case}
+      <Bonfire.Gatherings.Web.EventsLayoutSwitchLive
+        :if={not search_box?(@search_available, @time, @live_action)}
+        value={layout_form(@event_preview, @live_action)[:layout].value}
+        maps={@maps_enabled && !!current_user_id(@__context__)}
+        filters={inline_filters?(@live_action, @event_preview)}
+        filters_open={@filters_open}
+      />
+    </div>
   </div>
 
   <div

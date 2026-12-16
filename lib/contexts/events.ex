@@ -99,6 +99,60 @@ defmodule Bonfire.Gatherings.Events do
   end
 
   @doc """
+  The `tags` filter of a list of events by a category and/or a tag (a label), as the events page and its calendar feed (`Bonfire.Gatherings.CalendarFeed`) both use it: `{:ok, %{category: category, tag: tag, tags: groups}}`, where `groups` is a list of lists of ids (an event must be tagged with one of each list: the category and its direct subtopics, and the tag alone), or `[]` when there is neither.
+
+  `category_ref` and `tag_ref` are a username or an id, or `nil`. Each is found with the viewer's read boundary (`current_user` in `opts`), so one they may not read is `{:error, :not_found}` like one that does not exist. Limitations: one level of subtopics (as a group's page lists), the tag has none; needs `bonfire_classify`, else `{:error, :not_found}`.
+
+  Cost: one query for each of `category_ref` and `tag_ref` given, one more for the category's subtopics.
+  """
+  def tag_groups(category_ref, tag_ref, opts \\ []) do
+    opts = to_options(opts)
+
+    with {:ok, category} <- find_category(category_ref, opts),
+         {:ok, tag} <- find_category(tag_ref, opts) do
+      {:ok,
+       %{
+         category: category,
+         tag: tag,
+         tags:
+           Enum.reject(
+             [
+               category && [category.id | subtopic_ids(category, opts)],
+               tag && [tag.id]
+             ],
+             &is_nil/1
+           )
+       }}
+    end
+  end
+
+  defp find_category(nil, _opts), do: {:ok, nil}
+
+  defp find_category(ref, opts) do
+    case maybe_apply(
+           Bonfire.Classify.Categories,
+           :get,
+           [ref, [[:default], current_user: current_user(opts)]],
+           fallback_return: {:error, :not_found}
+         ) do
+      {:ok, category} -> {:ok, category}
+      _ -> {:error, :not_found}
+    end
+  end
+
+  # the direct subtopics the viewer may see, as a group's page lists them (one level, as there)
+  defp subtopic_ids(category, opts) do
+    maybe_apply(
+      Bonfire.Classify.Categories,
+      :list_tree,
+      [[:default, parent_category: id(category)], [current_user: current_user(opts)]],
+      fallback_return: %{edges: []}
+    )
+    |> e(:edges, [])
+    |> Enums.ids()
+  end
+
+  @doc """
   Lists events through the feed loader (`Bonfire.Social.FeedLoader`), so the feed filters apply (`time_span`, `happening_from`, `happening_until`, `sort_by: :starts_at`, `nearby`, `tags`, `time_limit`, ...), a page at a time, as `%{edges: events, page_info: page_info}`: the events are the objects of the activities the feed returns.
 
   `time` (`:upcoming` or `:past`) sets the defaults, which `filters` override: the side of now, and the order of the start dates (earliest first for upcoming, latest first for past). Options: those of the feed loader (`current_user`, `after`, ...), `feed_name` (`:custom` by default; `:my` for the events of the people the viewer follows and their own), and `ids` to keep to those events only (eg. a search's hits, `search/2`; none when the list is empty).
@@ -481,14 +535,21 @@ defmodule Bonfire.Gatherings.Events do
   defp update_post_content(_event, nil), do: {:ok, nil}
 
   defp update_post_content(%{post_content: %{} = content}, attrs),
-    do: content |> Bonfire.Data.Social.PostContent.changeset(attrs) |> repo().update()
+    do:
+      content
+      |> Bonfire.Data.Social.PostContent.changeset(sanitise_post_content(attrs))
+      |> repo().update()
 
   defp update_post_content(event, attrs),
     # built at runtime: `bonfire_data_social` is not one of this extension's dependencies, so its struct cannot be expanded when this compiles
     do:
       struct(Bonfire.Data.Social.PostContent, id: event.id)
-      |> Bonfire.Data.Social.PostContent.changeset(attrs)
+      |> Bonfire.Data.Social.PostContent.changeset(sanitise_post_content(attrs))
       |> repo().insert()
+
+  # the same sanitising an edited post's content gets, as these attrs reach the changeset as they came
+  defp sanitise_post_content(attrs),
+    do: Bonfire.Social.PostContents.sanitise_edit(attrs)
 
   defp update_time_span(_event, nil), do: {:ok, nil}
 

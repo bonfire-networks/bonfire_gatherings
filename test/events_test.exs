@@ -42,6 +42,65 @@ defmodule Bonfire.Gatherings.EventsTest do
     assert creator_id == user.id
   end
 
+  test "an event's edited name, summary and body are stored without a script or event handler" do
+    user = fake_user!()
+    event = create!(user)
+
+    assert {:ok, _} =
+             Events.update(
+               user,
+               event,
+               %{
+                 post_content: %{
+                   name: "<b>Safe name</b><script>alert(1)</script>",
+                   summary: "<b>Safe summary</b><script>alert(2)</script>",
+                   html_body: "<p onclick=\"alert(3)\">Safe body</p><script>alert(4)</script>"
+                 }
+               },
+               skip_federation: true
+             )
+
+    %{post_content: content} = Event |> Repo.get!(event.id) |> Repo.preload(:post_content)
+
+    # the positive first, so an update that stored nothing cannot pass the refutes below
+    assert content.name =~ "Safe name"
+    assert content.summary =~ "Safe summary"
+    assert content.html_body =~ "Safe body"
+
+    for stored <- [content.name, content.summary, content.html_body] do
+      refute stored =~ "<script"
+      refute stored =~ "onclick"
+    end
+  end
+
+  test "an event's name, summary and body are stored without a script or event handler when it is created" do
+    user = fake_user!()
+
+    event =
+      create!(
+        user,
+        event_attrs(%{
+          post_content: %{
+            name: "<b>Safe name</b><script>alert(1)</script>",
+            summary: "<b>Safe summary</b><script>alert(2)</script>",
+            html_body: "<p onclick=\"alert(3)\">ok</p><script>alert(4)</script>"
+          }
+        })
+      )
+
+    %{post_content: content} = Event |> Repo.get!(event.id) |> Repo.preload(:post_content)
+
+    # the positive first, so an event that stored nothing cannot pass the refutes below
+    assert content.name =~ "Safe name"
+    assert content.summary =~ "Safe summary"
+    assert content.html_body =~ "ok"
+
+    for stored <- [content.name, content.summary, content.html_body] do
+      refute stored =~ "<script"
+      refute stored =~ "onclick"
+    end
+  end
+
   test "an event is created for a creator read fresh from the database, with no settings loaded" do
     {:ok, fresh_user} = Bonfire.Me.Users.by_id(fake_user!().id)
 
