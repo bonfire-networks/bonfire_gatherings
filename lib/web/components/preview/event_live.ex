@@ -136,8 +136,33 @@ defmodule Bonfire.Gatherings.Web.Preview.EventLive do
       else: timezone(object)
   end
 
+  @doc "Whether the event was made from a link to its page in a post (see `Bonfire.Gatherings.Import.WebPage.event_from_link/3`), so its card has no RSVP box: people answer on the page's own site. Read from `extra_info`, loaded by `preloads/0`."
+  def made_from_link?(object),
+    do: object |> e(:extra_info, :info, nil) |> e("made_from_link", nil) == true
+
   @doc "Where the event is booked or joined, if its organiser gave one (from `extra_info`, loaded by `preloads/0`)."
   def participation_url(object), do: link_url(object, "external_participation_url")
+
+  @doc """
+  The label of the participation link: "See more event details" when the link is on one of the hosts in `event_page_hosts` (an event's own page, as Facebook's), else "Register on their site".
+
+  Limitation: it goes by the link's host only, so a booking link on such a host also says "See more event details". Set `event_page_hosts` to `[]` to turn it off.
+  """
+  def participation_label(url) do
+    if event_page_link?(url),
+      do: l("See more event details"),
+      else: l("Register on their site")
+  end
+
+  @doc "Whether the link is on one of the `event_page_hosts` or a subdomain of one."
+  def event_page_link?(url) do
+    host = url |> URI.parse() |> Map.get(:host) |> to_string() |> String.downcase()
+
+    [__MODULE__, :event_page_hosts]
+    |> Bonfire.Common.Config.get([])
+    |> List.wrap()
+    |> Enum.any?(&(host == &1 or String.ends_with?(host, "." <> &1)))
+  end
 
   @doc "The event's online link, if it has one (from `extra_info`, loaded by `preloads/0`)."
   def online_address(object), do: link_url(object, "online_address")

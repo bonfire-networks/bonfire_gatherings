@@ -2,13 +2,13 @@
   :if={may_invite?(@__context__, @object, @object_boundary)}
   data-role="invite_action"
   data-in={@in_menu}
-  class="w-full"
+  class={"w-full": @in_menu != "rsvp_row"}
 >
   <Bonfire.UI.Common.OpenModalLive
     id={deterministic_dom_id(__MODULE__, id(@object), @in_menu, @parent_id)}
     title_text={l("Invite people")}
     open_btn_aria_label={l("Invite")}
-    open_btn_wrapper_class="flex w-full py-2 px-3 gap-2 transition-interactive focus-ring"
+    open_btn_wrapper_class={button_class(@in_menu)}
     no_actions
     modal_assigns={[
       modal_component: Bonfire.Gatherings.Web.InvitePickerLive,

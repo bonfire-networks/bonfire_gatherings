@@ -1,0 +1,41 @@
+BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:-//Bonfire test//EN
+BEGIN:VEVENT
+UID:link-location@example.local
+DTSTART:20401201T180000Z
+DTEND:20401201T190000Z
+SUMMARY:Online meetup
+DESCRIPTION:Join us\, bring questions.
+LOCATION:https://meet.example.local/room
+END:VEVENT
+BEGIN:VEVENT
+UID:town-hall@example.local
+DTSTART:20401202T180000Z
+SUMMARY:Town hall evening
+LOCATION:Town Hall\, Fore Street
+END:VEVENT
+BEGIN:VEVENT
+UID:no-start@example.local
+SUMMARY:An event with no start
+END:VEVENT
+BEGIN:VEVENT
+UID:recently-ended@example.local
+DTSTART:__RECENT_START__
+DTEND:__RECENT_END__
+SUMMARY:Ended a couple of days ago
+END:VEVENT
+BEGIN:VEVENT
+UID:long-ago@example.local
+DTSTART:20200301T180000Z
+DTEND:20200301T190000Z
+SUMMARY:Ended long ago
+END:VEVENT
+BEGIN:VEVENT
+UID:weekly@example.local
+DTSTART:20200107T190000Z
+DTEND:20200107T200000Z
+RRULE:FREQ=WEEKLY;BYDAY=TU
+SUMMARY:Weekly choir
+END:VEVENT
+END:VCALENDAR

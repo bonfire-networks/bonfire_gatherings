@@ -174,7 +174,7 @@
       {#case participation_url(@object)}
         {#match nil}
         {#match url}
-          {!-- the organiser takes bookings on their own site, so there is no "Going" here --}
+          {!-- the organiser takes bookings on their own site, so the box below has no "Going"; it also holds the calendar menu --}
           <a
             data-role="event_register"
             href={url}
@@ -182,31 +182,22 @@
             rel="noopener nofollow"
             class="btn btn-sm border-base-content bg-base-content text-base-100 hover:opacity-90"
           >
-            <#Icon iconify="ph:ticket" class="size-4" />
-            {l("Register on their site")}
+            <#Icon :if={!event_page_link?(url)} iconify="ph:ticket" class="size-4" />
+            {participation_label(url)}
           </a>
-          {!-- with no RSVP box, the calendar menu sits beside the registration button; otherwise the box has it --}
-          <Bonfire.Gatherings.Web.AddToCalendarLive
-            id={deterministic_dom_id(
-              Bonfire.Gatherings.Web.AddToCalendarLive,
-              id(@object),
-              "calendar",
-              @parent_id
-            )}
-            object={@object}
-          />
       {/case}
     </div>
 
     {!-- the answer buttons and counts, loaded with the page (`Bonfire.Gatherings.LiveHandler.update_many/2`); the block only on a local event, or a remote one whose host takes answers --}
-    {#if is_nil(participation_url(@object))}
-      <Bonfire.Gatherings.Web.EventRSVPLive
-        id={deterministic_dom_id(Bonfire.Gatherings.Web.EventRSVPLive, id(@object), "rsvp", @parent_id)}
-        object={@object}
-        object_boundary={@object_boundary}
-        viewing_main_object
-      />
-    {/if}
+    {!-- no box for an event made from a link in a post: people answer on the page's own site --}
+    <Bonfire.Gatherings.Web.EventRSVPLive
+      :if={!made_from_link?(@object)}
+      id={deterministic_dom_id(Bonfire.Gatherings.Web.EventRSVPLive, id(@object), "rsvp", @parent_id)}
+      object={@object}
+      object_boundary={@object_boundary}
+      participation_link={!is_nil(participation_url(@object))}
+      viewing_main_object
+    />
 
     {#case summary(@object)}
       {#match nil}

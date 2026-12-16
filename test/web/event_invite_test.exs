@@ -90,7 +90,7 @@ defmodule Bonfire.Gatherings.Web.EventInviteTest do
       |> refute_has("[data-role=invite_action]")
     end
 
-    test "shows in the Going, Interested and Not going dropdowns of an event", %{
+    test "shows in the Going and Interested dropdowns of an event, and not in Not going", %{
       organiser: organiser
     } do
       event = event!(organiser, "Harvest Supper", "public", "open")
@@ -100,7 +100,57 @@ defmodule Bonfire.Gatherings.Web.EventInviteTest do
       |> open(event)
       |> assert_has("[data-role=rsvp_going_menu] [data-role=invite_action]")
       |> assert_has("[data-role=rsvp_interested_menu] [data-role=invite_action]")
-      |> assert_has("[data-role=rsvp_not_going_menu] [data-role=invite_action]")
+      |> assert_has("[data-role=rsvp_not_going_menu]")
+      |> refute_has("[data-role=rsvp_not_going_menu] [data-role=invite_action]")
+    end
+
+    test "is not in the Not interested dropdown of an event with a participation link", %{
+      organiser: organiser
+    } do
+      {:ok, event} =
+        Events.create(
+          current_user: organiser,
+          boundary: "public",
+          membership: "open",
+          event_attrs: %{
+            post_content: %{name: "Nutcracker Dance Workshop"},
+            time_span: %{
+              has_beginning: DateTime.add(DateTime.utc_now(), 3600, :second),
+              has_end: DateTime.add(DateTime.utc_now(), 7200, :second)
+            },
+            extra_info: %{
+              info: %{"external_participation_url" => "https://tickets.example.local/x"}
+            }
+          }
+        )
+
+      {_user, conn} = signed_in()
+
+      conn
+      |> open(event)
+      |> assert_has("[data-role=rsvp_not_going_menu]", text: "Not interested")
+      |> refute_has("[data-role=rsvp_not_going_menu] [data-role=invite_action]")
+      |> assert_has("[data-role=rsvp_interested_menu] [data-role=invite_action]")
+    end
+
+    test "is next to Add to calendar in the row of the counts, and opens the picker", %{
+      organiser: organiser
+    } do
+      event = event!(organiser, "Harvest Supper", "public", "open")
+      {_user, conn} = signed_in()
+
+      conn
+      |> open(event)
+      |> assert_has("[data-role=rsvp_row] [data-role=invite_action][data-in=rsvp_row]")
+      |> assert_has("[data-role=rsvp_row] [data-role=add_to_calendar]")
+      |> unwrap(fn view ->
+        view
+        |> element("[data-role=rsvp_row] [data-role=invite_action] button")
+        |> render_click()
+
+        assert has_element?(view, "[data-role=invite_picker]")
+        Phoenix.LiveViewTest.render(view)
+      end)
     end
 
     test "on a Private event shows only to someone who may invite", %{

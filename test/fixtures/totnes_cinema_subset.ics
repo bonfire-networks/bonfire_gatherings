@@ -1,0 +1,78 @@
+BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:-//Totnes Cinema - ECPv6.18.5.1//NONSGML v1.0//EN
+CALSCALE:GREGORIAN
+METHOD:PUBLISH
+X-WR-CALNAME:Totnes Cinema
+X-ORIGINAL-URL:https://totnescinema.co.uk/03
+X-WR-CALDESC:Events for Totnes Cinema
+REFRESH-INTERVAL;VALUE=DURATION:PT1H
+X-Robots-Tag:noindex
+X-PUBLISHED-TTL:PT1H
+BEGIN:VTIMEZONE
+TZID:Europe/London
+BEGIN:DAYLIGHT
+TZOFFSETFROM:+0000
+TZOFFSETTO:+0100
+TZNAME:BST
+DTSTART:20250330T010000
+END:DAYLIGHT
+BEGIN:STANDARD
+TZOFFSETFROM:+0100
+TZOFFSETTO:+0000
+TZNAME:GMT
+DTSTART:20251026T010000
+END:STANDARD
+BEGIN:DAYLIGHT
+TZOFFSETFROM:+0000
+TZOFFSETTO:+0100
+TZNAME:BST
+DTSTART:20260329T010000
+END:DAYLIGHT
+BEGIN:STANDARD
+TZOFFSETFROM:+0100
+TZOFFSETTO:+0000
+TZNAME:GMT
+DTSTART:20261025T010000
+END:STANDARD
+END:VTIMEZONE
+BEGIN:VEVENT
+DTSTART;TZID=Europe/London:20401216T140000
+DTEND;TZID=Europe/London:20401216T140000
+DTSTAMP:20261119T110943Z
+CREATED:20261119T110943Z
+LAST-MODIFIED:20261119T110943Z
+UID:10000484-1797429600-1797429600@totnescinema.co.uk
+SUMMARY:WHITE CHRISTMAS (U) 1h 59m MATINEE 2PM
+DESCRIPTION:Dir: Michael Curtiz \nCast: Bing Crosby\, Danny Kaye\, Rosemary Clooney\, Vera-Ellen \nGenre: Musical \nBing Crosby and Danny Kaye star in this much-loved festive musical as two former army buddies who team up with singing sisters Betty and Judy Haynes. \nFilm starts promptly at 2pm. \nWATCH THE TRAILER HERE
+URL:https://totnescinema.co.uk/03/event/white-christmas-u-1h-59m-matinee-2pm/
+LOCATION:Totnes Cinema\, 27a High St\, Totnes\, Devon\, TQ9 5NP\, United Kingdom
+ATTACH;FMTTYPE=image/jpeg:https://totnescinema.co.uk/03/wp-content/uploads/2026/11/WHITE-XMAS-2.jpg
+END:VEVENT
+BEGIN:VEVENT
+DTSTART;TZID=Europe/London:20401216T200000
+DTEND;TZID=Europe/London:20401216T200000
+DTSTAMP:20261216T104235Z
+CREATED:20261124T113827Z
+LAST-MODIFIED:20261216T104235Z
+UID:10000503-1797451200-1797451200@totnescinema.co.uk
+SUMMARY:WHISPERS IN THE WOODS (U) 1h 39m *ENCORE SCREENING* SOLD OUT
+DESCRIPTION:Dir: Vincent Munier \nGenre: Documentary \nVincent Munier journeys deep into the heart of the forests of eastern France to reveal a world of breathtaking sights and sounds. \nFilm starts promptly at 8pm with last orders 10 minutes before the film \nWATCH THE TRAILER HERE
+URL:https://totnescinema.co.uk/03/event/whispers-in-the-woods-u-1h-39m-encore-screening/
+LOCATION:Totnes Cinema\, 27a High St\, Totnes\, Devon\, TQ9 5NP\, United Kingdom
+ATTACH;FMTTYPE=image/jpeg:https://totnescinema.co.uk/03/wp-content/uploads/2026/10/WITW-2-scaled.jpg
+END:VEVENT
+BEGIN:VEVENT
+DTSTART;TZID=Europe/London:20401217T123000
+DTEND;TZID=Europe/London:20401217T123000
+DTSTAMP:20261201T111459Z
+CREATED:20261119T112905Z
+LAST-MODIFIED:20261201T111459Z
+UID:10000485-1797510600-1797510600@totnescinema.co.uk
+SUMMARY:BRING YOUR BABY SCREENING: GHOSTS: THE POSSESSION OF BUTTON HOUSE (PG) 1h 37m MATINEE 12:30PM
+DESCRIPTION:Dir: Simon Hynd \nCast: Sidhant Anand\, Eden Hollingsworth\, Tom Packham \nGenre: Comedy\, Fantasy\, Horror \nThe ghostly residents of Button House are adjusting to life without Alison and Mike\, but when protesters disrupt the construction of the planned hotel\, the ghosts need to find a way to reach their living friends. \nFilm starts promptly at 12:30pm\n\nWATCH THE TRAILER HERE
+URL:https://totnescinema.co.uk/03/event/bring-your-baby-screening-ghosts-the-possession-of-button-house-pg-1h-37m-matinee-1230pm/
+LOCATION:Totnes Cinema\, 27a High St\, Totnes\, Devon\, TQ9 5NP\, United Kingdom
+ATTACH;FMTTYPE=image/jpeg:https://totnescinema.co.uk/03/wp-content/uploads/2026/11/Add-a-little-bit-of-body-text-1.jpg
+END:VEVENT
+END:VCALENDAR

@@ -5,6 +5,9 @@ defmodule Bonfire.Gatherings.Web.EventRSVPLive do
   prop object, :any, required: true
   prop viewing_main_object, :boolean, default: false
 
+  # the event sends people to its organiser's site to go (see `buttons/1`)
+  prop participation_link, :boolean, default: false
+
   # what the viewer may do with the event, as loaded with the page: whether they may join a remote one is read from it
   prop object_boundary, :any, default: nil
 
@@ -55,14 +58,26 @@ defmodule Bonfire.Gatherings.Web.EventRSVPLive do
 
   defp after_decision(socket, _decision), do: socket
 
-  @doc "The buttons: the answer and its label. Each is the trigger of a dropdown: Boost for going and interested, Hide for not going."
-  def buttons do
+  @doc """
+  The buttons: the answer and its label. Each is the trigger of a dropdown: Boost for going and interested, Hide for not going.
+
+  For an event with a participation link (`participation_link?`), people go on the organiser's site, so there is no going button, and not going reads "Not interested", with its Hide option. Limitation: an answer of going given before the event had a link stays stored and listed (see `answers/1`), only it can't be given any more here.
+  """
+  def buttons(participation_link? \\ false)
+
+  def buttons(true), do: [{:interested, l("Interested")}, {:not_going, l("Not interested")}]
+
+  def buttons(false) do
     [
       {:going, l("Going")},
       {:interested, l("Interested")},
       {:not_going, l("Not going")}
     ]
   end
+
+  @doc "The answers the organiser's list shows: every answer given, so a going given before the event had a participation link is still listed."
+  def answers(true), do: [{:going, l("Going")} | buttons(true)]
+  def answers(false), do: buttons(false)
 
   @doc "Where a visitor who is not signed in goes to answer: the remote interaction page, to join from their own instance, which looks the event up by its id."
   def remote_interaction_url(object, context) do

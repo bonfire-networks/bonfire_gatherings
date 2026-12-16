@@ -1,0 +1,74 @@
+BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:-//Meetup//Meetup Calendar 1.0//EN
+CALSCALE:GREGORIAN
+METHOD:PUBLISH
+NAME:AI & Cloud London
+X-WR-CALNAME:AI & Cloud London
+BEGIN:VTIMEZONE
+TZID:Europe/London
+TZURL:http://tzurl.org/zoneinfo-outlook/Europe/London
+X-LIC-LOCATION:Europe/London
+BEGIN:DAYLIGHT
+TZOFFSETFROM:+0000
+TZOFFSETTO:+0100
+TZNAME:BST
+DTSTART:19700329T010000
+RRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=-1SU
+END:DAYLIGHT
+BEGIN:STANDARD
+TZOFFSETFROM:+0100
+TZOFFSETTO:+0000
+TZNAME:GMT
+DTSTART:19701025T020000
+RRULE:FREQ=YEARLY;BYMONTH=10;BYDAY=-1SU
+END:STANDARD
+END:VTIMEZONE
+BEGIN:VEVENT
+UID:event_316885247@meetup.com
+SEQUENCE:1
+DTSTAMP:20261216T145457Z
+DTSTART;TZID=Europe/London:20400113T180000
+DTEND;TZID=Europe/London:20400113T203000
+SUMMARY:AI & Cloud London (formerly Cloud Native London)\, January 2040
+DESCRIPTION:AI & Cloud London\nHi folks!\n\nWelcome to our January AI & Cl
+ oud London (formerly Cloud Native London) meetup! Join us to hear from our
+  three great speakers and network with your fellow techies over pizza and 
+ drinks\, or alternatively chat and follow along on Youtube or LinkedIn. We
+ 're also [streaming on Youtube live.](https://www.youtube.com/watch?v=lPfn
+ GmHze9E)\n\n6:00 Pizza and drinks\n6:30 Welcome\n6:45 Cloudsmith Speaker T
+ BC\n7:15 SUSE Speaker TBC\n7:45 Break\n8:00 Graziano Casto\, Akuity (Talk 
+ TBC)\n8:30 Wrap up\n\nSee you there!\n\nCheryl (@oicheryl)\n\n***Check out
+  [https://www.oicheryl.com/cloudnativelondon](https://www.oicheryl.com/clo
+ udnativelondon) if you're interested in speaking or sponsoring.***
+URL;VALUE=URI:https://www.meetup.com/cloud-native-london/events/316885247/
+STATUS:CONFIRMED
+CREATED:20261007T183536Z
+LAST-MODIFIED:20261007T183536Z
+CLASS:PUBLIC
+END:VEVENT
+BEGIN:VEVENT
+UID:event_317168747@meetup.com
+SEQUENCE:1
+DTSTAMP:20261216T145457Z
+DTSTART;TZID=Europe/London:20400203T180000
+DTEND;TZID=Europe/London:20400203T203000
+SUMMARY:AI & Cloud London\, February 2040
+DESCRIPTION:AI & Cloud London\nHi folks!\n\nWelcome to our February AI & C
+ loud London meetup! Join us to hear from our three great speakers and netw
+ ork with your fellow techies over pizza and drinks\, or alternatively chat
+  and following along on Youtube or LinkedIn where we'll be streaming live.
+ \n\n6:00 Pizza and drinks\n6:30 Welcome\n6:45 Teleport Speaker TBC\n7:15 N
+ exGen Cloud Speaker TBC\n7:45 Break\n8:00 Dan Erez\, Aman Group (Talk TBC)
+ \n8:30 Wrap up\n\nSee you there!\n\nCheryl (@oicheryl)\n\n***Check out [ht
+ tps://www.oicheryl.com/cloudnativelondon](https://www.oicheryl.com/cloudna
+ tivelondon) if you're interested in speaking or sponsoring.***
+URL;VALUE=URI:https://www.meetup.com/cloud-native-london/events/317168747/
+STATUS:CONFIRMED
+CREATED:20261027T235613Z
+LAST-MODIFIED:20261027T235613Z
+CLASS:PUBLIC
+END:VEVENT
+X-ORIGINAL-URL:https://www.meetup.com/cloud-native-london/events/ical/
+X-WR-CALNAME:AI & Cloud London
+END:VCALENDAR
