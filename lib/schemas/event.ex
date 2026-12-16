@@ -27,10 +27,19 @@ defmodule Bonfire.Gatherings.Event do
     event
     |> Changesets.cast(sanitize_extra_info(params), [])
     |> Ecto.Changeset.cast_assoc(:time_span, required: true, with: &time_span_changeset/2)
-    |> Ecto.Changeset.cast_assoc(:primary_geolocation,
-      with: &Bonfire.Geolocate.PrimaryGeolocation.changeset/2
-    )
+    |> cast_place()
     |> Ecto.Changeset.cast_assoc(:extra_info, with: &Bonfire.Data.Identity.ExtraInfo.changeset/2)
+  end
+
+  # the place is cast only while its mixin is enabled: when it is disabled (eg. its table is missing) the event is stored without one, rather than the insert failing. Limitation: a place given then is dropped silently from the event
+  defp cast_place(changeset) do
+    if Bonfire.Common.Extend.module_enabled?(Bonfire.Geolocate.PrimaryGeolocation) do
+      Ecto.Changeset.cast_assoc(changeset, :primary_geolocation,
+        with: &Bonfire.Geolocate.PrimaryGeolocation.changeset/2
+      )
+    else
+      changeset
+    end
   end
 
   @doc """
