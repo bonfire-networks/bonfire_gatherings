@@ -41,11 +41,15 @@ defmodule Bonfire.Gatherings.WhoCanInvite do
     cast(
       Settings.declare_and_get(
         [
+          category: :events,
+          order: 3,
           name: l("Who can invite people"),
           description:
             l("Default setting for who can invite more people to the private events you organise."),
           scopes: [:user, :instance],
           type: {:enum, ["organisers", "one_level", "chain"]},
+          # written out, as the registry can't read `@default`, so the settings page showed no choice selected
+          default: "one_level",
           labels: %{
             "organisers" => l("Only organisers"),
             "one_level" => l("Organisers and the people they invite"),

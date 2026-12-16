@@ -17,6 +17,8 @@ defmodule Bonfire.Gatherings.Settings.NearbyDefaultSettingLive do
     # the key written out, as the registry drops a key given as a module attribute
     case Settings.declare_and_get(
            [
+             category: :events,
+             order: 4,
              name: l("Events near me"),
              description:
                l(

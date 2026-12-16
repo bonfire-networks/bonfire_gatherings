@@ -36,6 +36,8 @@ defmodule Bonfire.Gatherings.EventPresets do
     key =
       Settings.declare_and_get(
         [
+          category: :events,
+          order: 2,
           name: l("Default event preset"),
           description:
             l(
