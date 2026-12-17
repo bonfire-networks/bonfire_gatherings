@@ -1,5 +1,5 @@
 defmodule Bonfire.Gatherings.Import.CalendarSubscriptionTest do
-  @moduledoc "An import from a link can be kept: with \"Keep importing from this link\" ticked, the importer gets a subscription to the link, which holds what is needed to fetch it again."
+  @moduledoc "An import from a link can be kept: with \"Regularly check and import updates\" ticked, the importer gets a subscription to the link, which holds what is needed to fetch it again."
   use Bonfire.Gatherings.DataCase, async: false
 
   import Bonfire.Me.Fake

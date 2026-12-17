@@ -102,7 +102,8 @@ defmodule Bonfire.Gatherings.ICalImportUITest do
   test "a type that can't be staged from a link has no link tab", %{conn: conn} do
     {:ok, view, _html} = live(conn, "/settings/user/import")
 
-    view |> form(@import_form, %{"type" => "following"}) |> render_change()
+    # an ActivityPub outbox is read from an upload only (every CSV list can be staged from a link)
+    view |> form(@import_form, %{"type" => "outbox"}) |> render_change()
 
     refute has_element?(view, "#{@import_form} [role=tab]", "Link")
     refute has_element?(view, "#{@import_form} input[name=link]")
