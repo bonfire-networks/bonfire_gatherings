@@ -1,11 +1,11 @@
 defmodule Bonfire.Gatherings.Web.InviteActionLive do
-  @moduledoc "The \"Invite\" item of an event's menus (the boost menu, and the dropdowns of the Going, Interested and Not going buttons): opens the picker (`Bonfire.Gatherings.Web.InvitePickerLive`) in a modal. Shown only to someone who may invite."
+  @moduledoc "The \"Invite\" item of an event's menus (the boost menu, and the dropdowns of the Going and Interested buttons) and the small button beside Add to calendar in the answer block's row: opens the picker (`Bonfire.Gatherings.Web.InvitePickerLive`) in a modal. Shown only to someone who may invite."
   use Bonfire.UI.Common.Web, :stateless_component
 
   prop object, :any, required: true
   prop object_boundary, :any, default: nil
 
-  @doc "The menu it sits in, for the tests and the styling (`\"boost_menu\"` or `\"rsvp_menu\"`)."
+  @doc "Where it sits, for the tests and the styling: `\"boost_menu\"`, `\"rsvp_menu\"` (the Going and Interested dropdowns, not Not going) or `\"rsvp_row\"` (a small ghost button beside Add to calendar). Limitation: any other value is styled as a menu item."
   prop in_menu, :string, default: "boost_menu"
 
   prop parent_id, :any, default: nil
@@ -21,6 +21,10 @@ defmodule Bonfire.Gatherings.Web.InviteActionLive do
           Bonfire.Boundaries.Presets.membership_slug(object) != "invite_only"
     end
   end
+
+  @doc "The classes of the open button: a menu item, or a small ghost button in the row."
+  def button_class("rsvp_row"), do: "btn btn-ghost btn-xs gap-1"
+  def button_class(_in_menu), do: "flex w-full py-2 px-3 gap-2 transition-interactive focus-ring"
 
   defp boundary_or_object(_object, %{} = object_boundary), do: object_boundary
   defp boundary_or_object(object, _), do: object

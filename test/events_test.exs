@@ -122,6 +122,28 @@ defmodule Bonfire.Gatherings.EventsTest do
     assert geo_id == geo.id
   end
 
+  test "with the place mixin disabled, an event is stored with its name and time span, and no place" do
+    # before anything asks whether it is enabled: that answer is cached per process
+    Process.put(
+      [:bonfire_geolocate, Bonfire.Geolocate.PrimaryGeolocation, :modularity],
+      :disabled
+    )
+
+    user = fake_user!()
+    geo = Bonfire.Geolocate.Simulate.fake_geolocation!(user)
+
+    event = create!(user, event_attrs(%{primary_geolocation: %{geolocation_id: geo.id}}))
+
+    stored =
+      Event
+      |> Repo.get!(event.id)
+      |> Repo.preload([:post_content, :time_span, :primary_geolocation])
+
+    assert stored.post_content.name == "Garden party"
+    assert stored.time_span.has_beginning == @begin
+    assert is_nil(stored.primary_geolocation)
+  end
+
   test "a place given by name is made with the event, as its geolocation" do
     user = fake_user!()
 

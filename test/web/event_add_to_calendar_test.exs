@@ -106,7 +106,7 @@ defmodule Bonfire.Gatherings.Web.EventAddToCalendarTest do
     assert html =~ ~s|href="/events/#{event.id}/calendar.ics"|
   end
 
-  test "an event that takes registrations on another site has the menu beside that button, and no RSVP box",
+  test "an event that takes registrations on another site has that button and the RSVP box, which holds the one calendar menu",
        %{account: account, organiser: organiser} do
     event =
       event!(
@@ -119,7 +119,7 @@ defmodule Bonfire.Gatherings.Web.EventAddToCalendarTest do
     |> visit("/discussion/#{event.id}")
     |> wait_async()
     |> assert_has("a[data-role=event_register]")
-    |> refute_has("[data-role=event_rsvp]")
+    |> assert_has("[data-role=event_rsvp]")
     |> assert_has("[data-role=add_to_calendar]", count: 1)
     |> assert_has("[data-role=add_to_calendar] a[data-role=add_google]")
   end
