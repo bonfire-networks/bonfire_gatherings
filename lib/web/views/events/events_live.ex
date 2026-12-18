@@ -117,7 +117,8 @@ defmodule Bonfire.Gatherings.Web.EventsLive do
          feed_name: if(my?, do: :my, else: :custom),
          subscribe_feed: {feed_name, params}
        ]},
-      {Bonfire.UI.Social.WidgetCustomizeFeedLive, customize_props(time, my?, filters, false, true)},
+      {Bonfire.UI.Social.WidgetCustomizeFeedLive,
+       customize_props(time, my?, filters, false, true)},
       {Bonfire.Tag.Web.WidgetTagsLive, []}
     ]
 
@@ -200,7 +201,8 @@ defmodule Bonfire.Gatherings.Web.EventsLive do
        without_secondary_widgets:
          map_view?(socket.assigns.live_action) or tiles?(socket.assigns.event_preview),
        search: search,
-       page_header_aside: header_aside(socket.assigns.search_available, socket.assigns.live_action, search)
+       page_header_aside:
+         header_aside(socket.assigns.search_available, socket.assigns.live_action, search)
      )
      |> show(
        if(tag_groups != [], do: tag_groups),

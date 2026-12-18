@@ -415,7 +415,11 @@ defmodule Bonfire.Gatherings.Events do
     |> select([object_time_span: ts], ts.has_beginning)
     |> repo().all()
     # shifted in Elixir, not with `AT TIME ZONE`: Postgres may not know a zone Tzdata does
-    |> Enum.map(&(&1 |> DateTime.shift_zone!(time_zone, Tzdata.TimeZoneDatabase) |> DateTime.to_date()))
+    |> Enum.map(
+      &(&1
+        |> DateTime.shift_zone!(time_zone, Tzdata.TimeZoneDatabase)
+        |> DateTime.to_date())
+    )
     |> Enum.uniq()
     |> Enum.sort(Date)
   end

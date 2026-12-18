@@ -6,7 +6,12 @@
   >
     <div class="flex items-center justify-between pb-2" data-role="calendar_header">
       {!-- a heading div, as `WidgetBlockLive`'s own (the sidebar's styles reset an `h2`), at the weight of the other widgets' titles --}
-      <div role="heading" aria-level="2" class="text-base font-medium text-base-content" aria-live="polite">
+      <div
+        role="heading"
+        aria-level="2"
+        class="text-base font-medium text-base-content"
+        aria-live="polite"
+      >
         {Bonfire.Common.DatesTimes.format(@month, format: "LLLL")}
         <span class="font-normal text-muted">{@month.year}</span>
       </div>
@@ -73,7 +78,8 @@
                         aria-pressed={to_string(day == @selected)}
                         aria-current={if day == @today, do: "date"}
                         aria-label={if has_events?,
-                          do: l("%{date}, has events", date: Bonfire.Common.DatesTimes.format(day, format: "EEEE, MMMM d")),
+                          do:
+                            l("%{date}, has events", date: Bonfire.Common.DatesTimes.format(day, format: "EEEE, MMMM d")),
                           else: Bonfire.Common.DatesTimes.format(day, format: "EEEE, MMMM d")}
                         class={
                           "relative mx-auto grid place-items-center size-9 rounded-full text-sm tabular-nums transition-colors",

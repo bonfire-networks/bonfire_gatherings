@@ -939,7 +939,9 @@ defmodule Bonfire.Gatherings.Web.EventsPageTest do
       |> assert_has("[data-id=event_preview]", text: "Running Fair")
       |> assert_has("[data-id=event_preview]", text: "Later Supper")
       |> click_button("[data-role=toggle_filters]", "Filters")
-      |> refute_has("[data-role=events_filters] [data-role=feed_top_filters] [data-role=apply_filters]")
+      |> refute_has(
+        "[data-role=events_filters] [data-role=feed_top_filters] [data-role=apply_filters]"
+      )
       |> unwrap(fn view ->
         view
         |> Phoenix.LiveViewTest.element(

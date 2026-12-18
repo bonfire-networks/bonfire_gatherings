@@ -177,8 +177,7 @@
             <summary class={
               chip_swatch_class(category),
               "list-none cursor-pointer inline-flex items-center gap-1.5 h-9 px-3.5 rounded-full text-sm font-medium transition-colors",
-              "bg-fill text-base-content":
-                @selected_category_id in [id(category) | Enums.ids(subtopics)],
+              "bg-fill text-base-content": @selected_category_id in [id(category) | Enums.ids(subtopics)],
               "text-muted hover:text-base-content hover:bg-fill":
                 @selected_category_id not in [id(category) | Enums.ids(subtopics)]
             }>

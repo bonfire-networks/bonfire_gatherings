@@ -31,7 +31,12 @@
     <Bonfire.Gatherings.Web.SubscribeInCalendarLive
       id={@id}
       feed_name={@feed_name}
-      url={Bonfire.Gatherings.Web.EventsLive.subscribe_url(@feed_name, @params, @__context__, @subscription_links_reset)}
+      url={Bonfire.Gatherings.Web.EventsLive.subscribe_url(
+        @feed_name,
+        @params,
+        @__context__,
+        @subscription_links_reset
+      )}
     />
     {!-- for a signed-in user only: the button renders nothing for a guest, who has no token --}
     <li :if={current_user_id(@__context__)}>

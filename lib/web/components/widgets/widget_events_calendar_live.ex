@@ -41,17 +41,26 @@ defmodule Bonfire.Gatherings.Web.WidgetEventsCalendarLive do
   end
 
   def handle_event("previous_month", _params, socket),
-    do: {:noreply, socket |> assign(month: Date.shift(socket.assigns.month, month: -1)) |> load_days()}
+    do:
+      {:noreply,
+       socket |> assign(month: Date.shift(socket.assigns.month, month: -1)) |> load_days()}
 
   def handle_event("next_month", _params, socket),
-    do: {:noreply, socket |> assign(month: Date.shift(socket.assigns.month, month: 1)) |> load_days()}
+    do:
+      {:noreply,
+       socket |> assign(month: Date.shift(socket.assigns.month, month: 1)) |> load_days()}
 
   def handle_event("pick_day", %{"date" => date}, socket) do
     with {:ok, date} <- Date.from_iso8601(date) do
       send(
         self(),
         {Bonfire.UI.Social.FeedFiltersModalContentLive, :apply,
-         day_filters(socket.assigns.filters, date, socket.assigns.selected, socket.assigns.time_zone)}
+         day_filters(
+           socket.assigns.filters,
+           date,
+           socket.assigns.selected,
+           socket.assigns.time_zone
+         )}
       )
     end
 
