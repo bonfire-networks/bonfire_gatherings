@@ -1,8 +1,8 @@
 {!-- `!pt-0`: `.bonfire-wrapper` adds `p-card` unlayered, so a plain `pt-0` loses --}
 <section class="bonfire-wrapper page-panel flex flex-col gap-4 px-4 pb-4 !pt-0">
   {!-- all known events, or (signed in) those of the people I follow and my own; each keeps the time (upcoming or past) and the category or label being viewed --}
-  {!-- the layout switch sits here when there is no search box, else beside it --}
-  <div class="-mx-4 px-4 border-b border-divider flex items-center justify-between gap-2">
+  {!-- on a phone the controls go to a line of their own above the tabs, so the tabs stay on the row's border --}
+  <div class="-mx-4 px-4 border-b border-divider flex flex-wrap items-center justify-between gap-x-4">
     <div role="tablist" data-role="events_tabs" class="tabs tabs-border">
       <LinkLive
         to={filter_path(@category_ref, @label_ref, @time, false, map_view?(@live_action))}
@@ -18,38 +18,46 @@
         opts={role: "tab", "aria-selected": to_string(@my)}
       >{l("My events")}</LinkLive>
     </div>
-    <div class="flex items-center gap-2">
-      {#case subscribe_feed(@my, @category_ref, @label_ref)}
-        {#match {feed_name, params}}
-          <Dropdown
-            id="events_subscribe_calendar"
-            position="bottom-end"
-            trigger_class="btn btn-sm btn-outline"
-            label={l("Subscribe in calendar")}
-            wrapper_opts={["data-role": "subscribe_in_calendar"]}
+    <div class="flex items-center gap-1 max-sm:order-first max-sm:w-full max-sm:justify-end max-sm:pt-2">
+      {!-- upcoming or past; none on the map, which shows upcoming events only --}
+      <Dropdown
+        :if={not map_view?(@live_action)}
+        id="events_time_menu"
+        position="bottom-end"
+        menu={false}
+        close_on_select
+        panel_class="!w-44"
+        wrapper_class="shrink-0"
+        trigger_class="inline-flex items-center gap-1 h-9 px-2.5 rounded-field text-sm font-medium text-base-content hover:bg-fill transition-colors"
+        trigger_opts={"data-role": "events_time"}
+      >
+        {!-- no `label`, so screen readers announce the value --}
+        <:trigger>
+          <span>{if @time == :past, do: l("Past"), else: l("Upcoming")}</span>
+          <#Icon iconify="carbon:chevron-down" class="size-3 opacity-60" />
+        </:trigger>
+        <nav data-role="events_time_menu" class="flex flex-col" aria-label={l("When")}>
+          <LinkLive
+            to={@base_path}
+            replace
+            class="flex min-h-9 items-center justify-between gap-3 rounded-selector px-2.5 text-sm text-base-content hover:bg-fill"
+            opts={"aria-current": if(@time == :upcoming, do: "page")}
           >
-            <:trigger>
-              <#Icon iconify="ph:calendar-plus" class="size-4" />
-              {l("Subscribe in calendar")}
-              <#Icon iconify="ph:caret-down-bold" class="size-3" />
-            </:trigger>
-            <Bonfire.Gatherings.Web.SubscribeInCalendarLive
-              id="events_subscribe_calendar"
-              feed_name={feed_name}
-              url={subscribe_url(feed_name, params, @__context__, @subscription_links_reset)}
-            />
-            {!-- for a signed-in user only: the button renders nothing for a guest, who has no token --}
-            <li :if={current_user_id(@__context__)}>
-              <StatelessComponent
-                module={maybe_component(Bonfire.UI.Me.ResetSubscriptionLinkLive, @__context__)}
-                feed_name={feed_name}
-                class="btn btn-ghost btn-sm w-full justify-start text-muted"
-              />
-            </li>
-          </Dropdown>
-      {/case}
+            <span>{l("Upcoming")}</span>
+            <#Icon :if={@time == :upcoming} iconify="ph:check" class="size-4 text-primary" />
+          </LinkLive>
+          <LinkLive
+            to={@base_path <> "/past"}
+            replace
+            class="flex min-h-9 items-center justify-between gap-3 rounded-selector px-2.5 text-sm text-base-content hover:bg-fill"
+            opts={"aria-current": if(@time == :past, do: "page")}
+          >
+            <span>{l("Past")}</span>
+            <#Icon :if={@time == :past} iconify="ph:check" class="size-4 text-primary" />
+          </LinkLive>
+        </nav>
+      </Dropdown>
       <Bonfire.Gatherings.Web.EventsLayoutSwitchLive
-        :if={not search_box?(@search_available, @time, @live_action)}
         value={layout_form(@event_preview, @live_action)[:layout].value}
         maps={@maps_enabled && !!current_user_id(@__context__)}
         filters={inline_filters?(@live_action, @event_preview)}
@@ -67,6 +75,17 @@
       module={maybe_component(Bonfire.UI.Social.WidgetCustomizeFeedLive, @__context__)}
       {...customize_props(@time, @my, @filters, map_view?(@live_action))}
     />
+    {!-- the tile and map views have no sidebar, so the calendar feed's button comes here too, under the filters --}
+    {#case subscribe_feed(@my, @category_ref, @label_ref)}
+      {#match {feed_name, params}}
+        <StatefulComponent
+          module={Bonfire.Gatherings.Web.WidgetEventsSubscribeLive}
+          id="events_subscribe_inline"
+          feed_name={feed_name}
+          params={params}
+          placement={:panel}
+        />
+    {/case}
   </div>
 
   {!-- TODO: search, placeholder until the search design is decided
@@ -84,89 +103,39 @@
     </label>
   </div>
   --}
-  {!-- the search index's matches within the upcoming list (`Events.search/2`); no box on the past list or the map, nor without an index --}
-  <div :if={search_box?(@search_available, @time, @live_action)} class="flex items-center gap-2">
-    <form
-      data-id="events_search"
-      role="search"
-      phx-change="search"
-      phx-submit="search"
-      class="flex-1 min-w-0"
+  {!-- hidden until the header's search icon (`EventsSearchButtonLive`) opens it, unless the URL has a search; a guest's header has no page buttons, so theirs stays open --}
+  <form
+    :if={search_box?(@search_available, @time, @live_action)}
+    id="events_search"
+    data-id="events_search"
+    role="search"
+    phx-change="search"
+    phx-submit="search"
+    class={"min-w-0", hidden: current_user_id(@__context__) && is_nil(@search)}
+  >
+    <label
+      for="events_search_input"
+      class="input h-9 border-0 bg-fill flex items-center gap-2 w-full text-sm"
     >
-      <label
-        for="events_search_input"
-        class="input h-9 border-0 bg-fill flex items-center gap-2 w-full text-sm"
-      >
-        <span class="sr-only">{l("Search events")}</span>
-        <#Icon iconify="ph:magnifying-glass" class="size-4 shrink-0 text-muted" />
-        <input
-          id="events_search_input"
-          type="search"
-          name="search"
-          value={@search}
-          placeholder={l("Search events")}
-          autocomplete="off"
-          phx-debounce="300"
-          class="grow"
-        />
-      </label>
-    </form>
-    <Bonfire.Gatherings.Web.EventsLayoutSwitchLive
-      value={layout_form(@event_preview, @live_action)[:layout].value}
-      maps={@maps_enabled && !!current_user_id(@__context__)}
-      filters={inline_filters?(@live_action, @event_preview)}
-      filters_open={@filters_open}
-    />
-  </div>
+      <span class="sr-only">{l("Search events")}</span>
+      <#Icon iconify="ph:magnifying-glass" class="size-4 shrink-0 text-muted" />
+      <input
+        id="events_search_input"
+        type="search"
+        name="search"
+        value={@search}
+        placeholder={l("Search events")}
+        autocomplete="off"
+        phx-debounce="300"
+        class="grow"
+      />
+    </label>
+  </form>
 
-  {!-- upcoming or past; none on the map, which shows upcoming events only --}
   <div
-    :if={not map_view?(@live_action) or (@category_chips.ok? and topic_chips(@category_chips.result) != [])}
+    :if={@category_chips.ok? and topic_chips(@category_chips.result) != []}
     class="flex items-center gap-2 min-w-0"
   >
-    <Dropdown
-      :if={not map_view?(@live_action)}
-      id="events_time_menu"
-      position="bottom-start"
-      menu={false}
-      close_on_select
-      panel_class="!w-44"
-      wrapper_class="shrink-0"
-      trigger_class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-divider text-sm font-medium text-base-content hover:bg-fill transition-colors"
-      trigger_opts={"data-role": "events_time"}
-    >
-      {!-- no `label`, so screen readers announce the value --}
-      <:trigger>
-        <span>{if @time == :past, do: l("Past"), else: l("Upcoming")}</span>
-        <#Icon iconify="carbon:chevron-down" class="size-3 opacity-60" />
-      </:trigger>
-      <nav data-role="events_time_menu" class="flex flex-col" aria-label={l("When")}>
-        <LinkLive
-          to={@base_path}
-          replace
-          class="flex min-h-9 items-center justify-between gap-3 rounded-selector px-2.5 text-sm text-base-content hover:bg-fill"
-          opts={"aria-current": if(@time == :upcoming, do: "page")}
-        >
-          <span>{l("Upcoming")}</span>
-          <#Icon :if={@time == :upcoming} iconify="ph:check" class="size-4 text-primary" />
-        </LinkLive>
-        <LinkLive
-          to={@base_path <> "/past"}
-          replace
-          class="flex min-h-9 items-center justify-between gap-3 rounded-selector px-2.5 text-sm text-base-content hover:bg-fill"
-          opts={"aria-current": if(@time == :past, do: "page")}
-        >
-          <span>{l("Past")}</span>
-          <#Icon :if={@time == :past} iconify="ph:check" class="size-4 text-primary" />
-        </LinkLive>
-      </nav>
-    </Dropdown>
-    <span
-      :if={not map_view?(@live_action) and @category_chips.ok? and topic_chips(@category_chips.result) != []}
-      aria-hidden="true"
-      class="shrink-0 w-px h-5 bg-divider"
-    />
-
     {!-- the categories of the listed events (facets, as a search shows only the filters found in its results): each links to its page, which lists the events tagged with it. None on the past list for now --}
     <div
       :if={@category_chips.ok? and topic_chips(@category_chips.result) != []}
@@ -179,9 +148,9 @@
       <LinkLive
         to={filter_path(nil, @label_ref, @time, @my, map_view?(@live_action))}
         class={
-          "shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border text-sm font-medium transition-colors",
-          "border-base-content bg-base-content text-base-100": is_nil(@selected_category_id),
-          "border-divider text-base-content hover:bg-fill": not is_nil(@selected_category_id)
+          "shrink-0 inline-flex items-center gap-1.5 h-9 px-3.5 rounded-full text-sm font-medium transition-colors",
+          "bg-fill text-base-content": is_nil(@selected_category_id),
+          "text-muted hover:text-base-content hover:bg-fill": not is_nil(@selected_category_id)
         }
       >{l("All")}</LinkLive>
 
@@ -189,9 +158,9 @@
         <LinkLive
           to={"/events/category/#{category_username(category)}"}
           class={
-            "shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border text-sm font-medium transition-colors",
-            "border-divider bg-primary/10 text-base-content": @selected_category == category,
-            "border-divider bg-base-200/40 text-muted hover:bg-base-200 hover:text-base-content":
+            "shrink-0 inline-flex items-center gap-1.5 h-9 px-3.5 rounded-full text-sm font-medium transition-colors",
+            "bg-primary/10 text-base-content": @selected_category == category,
+            "bg-base-200/40 text-muted hover:bg-base-200 hover:text-base-content":
               @selected_category != category
           }
         >
@@ -207,23 +176,13 @@
           <details data-role="chip_dropdown" class="dropdown shrink-0">
             <summary class={
               chip_swatch_class(category),
-              "list-none cursor-pointer inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border text-sm font-medium transition-colors",
-              "border-base-content bg-base-content text-base-100":
+              "list-none cursor-pointer inline-flex items-center gap-1.5 h-9 px-3.5 rounded-full text-sm font-medium transition-colors",
+              "bg-fill text-base-content":
                 @selected_category_id in [id(category) | Enums.ids(subtopics)],
-              "border-divider text-base-content hover:bg-fill":
+              "text-muted hover:text-base-content hover:bg-fill":
                 @selected_category_id not in [id(category) | Enums.ids(subtopics)]
             }>
-              {!-- the topic's own icon, in its swatch's colour (was the icon of its FEP-8a8e key, from a branch per key in the icon component, now each topic's own setting):
-              {#case category_of_username(e(category, :character, :username, nil))}
-                {#match nil}
-                {#match key}
-                  <Bonfire.Gatherings.Web.EventCategoryIconLive category={key} class="size-4" colored={false} />
-              {/case} --}
-              <Bonfire.Gatherings.Web.EventCategoryIconLive
-                icon={chip_icon(category)}
-                colour={chip_colour(category)}
-                class="size-4"
-              />
+              {!-- text only, as the chip row is plain --}
               {e(category, :profile, :name, nil) || e(category, :character, :username, nil)}
               <#Icon iconify="ph:caret-down-bold" class="size-3" />
             </summary>
@@ -242,22 +201,12 @@
             to={filter_path(chip_ref(category), @label_ref, @time, @my, map_view?(@live_action))}
             class={
               chip_swatch_class(category),
-              "shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border text-sm font-medium transition-colors",
-              "border-base-content bg-base-content text-base-100": @selected_category_id == id(category),
-              "border-divider text-base-content hover:bg-fill": @selected_category_id != id(category)
+              "shrink-0 inline-flex items-center gap-1.5 h-9 px-3.5 rounded-full text-sm font-medium transition-colors",
+              "bg-fill text-base-content": @selected_category_id == id(category),
+              "text-muted hover:text-base-content hover:bg-fill": @selected_category_id != id(category)
             }
           >
-            {!-- the topic's own icon (the topics of the FEP-8a8e categories are made with theirs), in its swatch's colour (was the icon of its FEP-8a8e key, from a branch per key in the icon component, now each topic's own setting):
-            {#case category_of_username(e(category, :character, :username, nil))}
-              {#match nil}
-              {#match key}
-                <Bonfire.Gatherings.Web.EventCategoryIconLive category={key} class="size-4" colored={false} />
-            {/case} --}
-            <Bonfire.Gatherings.Web.EventCategoryIconLive
-              icon={chip_icon(category)}
-              colour={chip_colour(category)}
-              class="size-4"
-            />
+            {!-- text only, as the chip row is plain --}
             {e(category, :profile, :name, nil) || e(category, :character, :username, nil)}
           </LinkLive>
         {/if}

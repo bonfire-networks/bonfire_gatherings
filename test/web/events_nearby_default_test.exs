@@ -88,7 +88,7 @@ defmodule Bonfire.Gatherings.Web.EventsNearbyDefaultTest do
       |> assert_has("[data-id=event_preview]", text: "Online Chat")
       |> refute_has("[data-id=event_preview]", text: "Far Moor")
       # the Nearby row shows it
-      |> assert_has("[data-row=nearby]", text: "Within 50 km")
+      |> assert_has("[data-row=nearby] [data-role=row_value]", text: "50 km")
     end
 
     test "My events ignores it", %{creator: creator} do
@@ -104,7 +104,7 @@ defmodule Bonfire.Gatherings.Web.EventsNearbyDefaultTest do
       user
       |> page("/events/my")
       |> assert_has("[data-id=event_preview]", text: "My Far Gig")
-      |> refute_has("[data-row=nearby]", text: "Within 50 km")
+      |> refute_has("[data-row=nearby] [data-role=row_value]", text: "50 km")
     end
 
     test "Anywhere lists everything", %{creator: creator} do
@@ -137,7 +137,7 @@ defmodule Bonfire.Gatherings.Web.EventsNearbyDefaultTest do
       |> page("/events")
       |> assert_has("[data-id=event_preview]", text: "Mid Hall")
       |> refute_has("[data-id=event_preview]", text: "Out Hall")
-      |> assert_has("[data-row=nearby]", text: "Within 25 mi")
+      |> assert_has("[data-row=nearby] [data-role=row_value]", text: "25 mi")
     end
   end
 
@@ -167,7 +167,6 @@ defmodule Bonfire.Gatherings.Web.EventsNearbyDefaultTest do
         |> Phoenix.LiveViewTest.element("[data-row=nearby] form[phx-change]")
         |> Phoenix.LiveViewTest.render_change(%{"radius" => radius, "include_no_place" => "true"})
       end)
-      |> click_button("Apply filters")
       |> wait_async()
     end
 
@@ -185,7 +184,7 @@ defmodule Bonfire.Gatherings.Web.EventsNearbyDefaultTest do
       |> page("/events")
       |> assert_has("[data-id=event_preview]", text: "Near Barn")
       |> refute_has("[data-id=event_preview]", text: "Mid Hall")
-      |> assert_has("[data-row=nearby]", text: "Within 10 km")
+      |> assert_has("[data-row=nearby] [data-role=row_value]", text: "10 km")
       |> choose_radius("")
       |> assert_has("[data-id=event_preview]", text: "Far Moor")
 
@@ -206,7 +205,7 @@ defmodule Bonfire.Gatherings.Web.EventsNearbyDefaultTest do
       user
       |> page("/events")
       |> assert_has("[data-id=event_preview]", text: "Mid Hall")
-      |> assert_has("[data-row=nearby]", text: "Within 50 km")
+      |> assert_has("[data-row=nearby] [data-role=row_value]", text: "50 km")
     end
   end
 end

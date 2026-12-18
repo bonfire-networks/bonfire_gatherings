@@ -349,30 +349,75 @@ defmodule Bonfire.Gatherings.Events do
 
   @doc false
   def category_facets_my_without_cache(user, time, limit) do
-    # the feed's own query (its filters, the viewer's follows and boundaries), with no page limit or order, left as the ids of its events
     event_ids =
-      Bonfire.Social.FeedLoader.feed(
+      feed_event_ids(
         :my,
-        %{
-          object_types: ["Event"],
-          time_span: if(time == :upcoming, do: :current_and_upcoming, else: :past)
-        },
-        current_user: user,
-        return: :query,
-        query_with_deferred_join: false,
-        # the paginator returns its query when given the option itself (not the page limit, which is dropped below)
-        paginate: [limit: 1, return: :query]
+        %{time_span: if(time == :upcoming, do: :current_and_upcoming, else: :past)},
+        user
       )
-      |> exclude(:limit)
-      |> exclude(:order_by)
-      |> exclude(:select)
-      |> exclude(:preload)
-      |> select([activity: a], %{id: a.object_id})
-      |> subquery()
 
     from(main_object in Event, as: :main_object)
     |> join(:inner, [main_object: e], f in ^event_ids, on: f.id == e.id, as: :my_events)
     |> count_category_facets(time, limit)
+  end
+
+  # the feed's own query, so counts and dots follow the same filters, follows and boundaries as the list
+  defp feed_event_ids(feed_name, filters, user) do
+    Bonfire.Social.FeedLoader.feed(
+      feed_name,
+      Map.merge(%{object_types: ["Event"]}, filters),
+      current_user: user,
+      return: :query,
+      query_with_deferred_join: false,
+      # the paginator returns its query when given the option itself (not the page limit, which is dropped below)
+      paginate: [limit: 1, return: :query]
+    )
+    |> exclude(:limit)
+    |> exclude(:order_by)
+    |> exclude(:select)
+    |> exclude(:preload)
+    |> select([activity: a], %{id: a.object_id})
+    |> subquery()
+  end
+
+  @doc """
+  The days of `month` on which events start, in `time_zone` (UTC when it is not a known zone), as `Date`s in order: the dots of the events page's calendar (`Bonfire.Gatherings.Web.WidgetEventsCalendarLive`).
+
+  Counted through the feed loader as the list is (`list_by_feed/3`), with the list's own `filters` (its category or label `tags`, `nearby`, …), from the feed `feed_name` (`:custom`, or `:my` for My events), within the viewer's boundaries (`current_user`), so the day of an event they may not see gets no dot. Ended events count too. The list's side of now, dates and order are left out: the month replaces them.
+
+  Not cached: a cached month kept the dots of events created, edited, deleted or hidden since, and deletes and boundary changes happen outside this module, so no cache key could be cleared on every write. It is one query per month shown, on the indexed `has_beginning`.
+  """
+  def start_days(%Date{} = month, filters \\ %{}, opts \\ []) do
+    opts = to_options(opts)
+    first = Date.beginning_of_month(month)
+    time_zone = Bonfire.Social.FeedFilters.known_time_zone(opts[:time_zone])
+    feed_name = opts[:feed_name] || :custom
+    user = current_user(opts)
+
+    filters =
+      filters
+      |> Map.new()
+      |> Map.drop([:happening_from, :happening_until, :time_span, :sort_by, :sort_order])
+
+    month =
+      Bonfire.Social.FeedFilters.happening_dates(first, Date.end_of_month(first), time_zone)
+
+    event_ids = feed_event_ids(feed_name, Map.merge(filters, month), user)
+
+    # the feed keeps events that overlap the month; a dot is the day an event starts, so only those starting in it
+    from(main_object in Event, as: :main_object)
+    |> join(:inner, [main_object: e], f in ^event_ids, on: f.id == e.id)
+    |> join(:inner, [main_object: e], ts in assoc(e, :time_span), as: :object_time_span)
+    |> where(
+      [object_time_span: ts],
+      ts.has_beginning >= ^month.happening_from and ts.has_beginning < ^month.happening_until
+    )
+    |> select([object_time_span: ts], ts.has_beginning)
+    |> repo().all()
+    # shifted in Elixir, not with `AT TIME ZONE`: Postgres may not know a zone Tzdata does
+    |> Enum.map(&(&1 |> DateTime.shift_zone!(time_zone, Tzdata.TimeZoneDatabase) |> DateTime.to_date()))
+    |> Enum.uniq()
+    |> Enum.sort(Date)
   end
 
   @doc false

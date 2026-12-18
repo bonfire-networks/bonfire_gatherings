@@ -1,0 +1,82 @@
+defmodule Bonfire.Gatherings.Web.EventsCalendarTest do
+  @moduledoc "The month calendar in the sidebar of `/events` (`Bonfire.Gatherings.Web.WidgetEventsCalendarLive`): a dot on each day an event the viewer may see starts, and a click on a day narrows the list to it."
+  use Bonfire.Gatherings.ConnCase, async: false
+  import PhoenixTest
+
+  alias Bonfire.Gatherings.Events
+
+  doctest Bonfire.Gatherings.Web.WidgetEventsCalendarLive, import: true
+
+  setup do
+    account = fake_account!()
+    me = fake_user!(account)
+    {:ok, conn: conn(user: me, account: account), me: me}
+  end
+
+  # noon (UTC, the zone of a test viewer) on a day of the current month, which the calendar opens on
+  defp day(n), do: Date.utc_today() |> Date.beginning_of_month() |> Date.add(n - 1)
+  defp noon(date), do: DateTime.new!(date, ~T[12:00:00], "Etc/UTC")
+
+  defp event!(user, name, starts, opts \\ []) do
+    {:ok, event} =
+      Events.create(
+        current_user: user,
+        boundary: opts[:boundary] || "public",
+        event_attrs: %{
+          post_content: %{name: name},
+          # ending well ahead, so the upcoming list has it whichever day of the month it is now
+          time_span: %{has_beginning: starts, has_end: DateTime.add(DateTime.utc_now(), 40, :day)}
+        }
+      )
+
+    event
+  end
+
+  defp day_button(date), do: "[data-role=calendar_day][data-date='#{Date.to_iso8601(date)}']"
+
+  test "clicking a day lists only the events of that day, and clicking it again lists them all",
+       %{conn: conn, me: me} do
+    event!(me, "First Day Fair", noon(day(1)))
+    event!(me, "Twentieth Day Fair", noon(day(20)))
+
+    conn
+    |> visit("/events")
+    |> wait_async()
+    # control: both are listed, and both their days have a dot
+    |> assert_has("[data-id=event_preview]", text: "First Day Fair")
+    |> assert_has("[data-id=event_preview]", text: "Twentieth Day Fair")
+    |> assert_has("#{day_button(day(1))} [data-role=calendar_dot]")
+    |> assert_has("#{day_button(day(20))} [data-role=calendar_dot]")
+    # (the first day: the fair of the 20th starts after it ends, while the first day's lasts into the 20th)
+    |> click_button(day_button(day(1)), "1")
+    |> wait_async()
+    |> assert_has("#{day_button(day(1))}[aria-pressed=true]")
+    |> assert_has("[data-id=event_preview]", text: "First Day Fair")
+    |> refute_has("[data-id=event_preview]", text: "Twentieth Day Fair")
+    |> click_button(day_button(day(1)), "1")
+    |> wait_async()
+    |> refute_has("[data-role=calendar_day][aria-pressed=true]")
+    |> assert_has("[data-id=event_preview]", text: "Twentieth Day Fair")
+  end
+
+  test "an event a viewer may not see puts no dot on its day for them; its creator sees the dot",
+       %{conn: conn, me: me} do
+    event!(me, "Secret Supper", noon(day(3)), boundary: "mentions")
+
+    # control: the creator sees it, and its dot
+    conn
+    |> visit("/events")
+    |> wait_async()
+    |> assert_has("[data-id=event_preview]", text: "Secret Supper")
+    |> assert_has("#{day_button(day(3))} [data-role=calendar_dot]")
+
+    account = fake_account!()
+    stranger = fake_user!(account)
+
+    conn(user: stranger, account: account)
+    |> visit("/events")
+    |> wait_async()
+    |> assert_has(day_button(day(3)))
+    |> refute_has("#{day_button(day(3))} [data-role=calendar_dot]")
+  end
+end

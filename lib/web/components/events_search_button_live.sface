@@ -1,0 +1,15 @@
+<button
+  type="button"
+  data-role="events_search_toggle"
+  aria-label={l("Search events")}
+  aria-controls="events_search"
+  aria-expanded={to_string(@open)}
+  title={l("Search events")}
+  phx-click={JS.toggle(to: "#events_search")
+  |> JS.toggle_attribute({"aria-expanded", "true", "false"})
+  |> JS.focus(to: "#events_search_input")}
+  class="btn btn-sm btn-circle btn-ghost touch-target-expanded"
+>
+  <span class="touch-target-hit-area" aria-hidden="true" />
+  <#Icon iconify="ph:magnifying-glass" class="size-5" />
+</button>

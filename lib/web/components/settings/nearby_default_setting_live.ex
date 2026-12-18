@@ -30,7 +30,6 @@ defmodule Bonfire.Gatherings.Settings.NearbyDefaultSettingLive do
              # written out, as the registry keeps only a literal map of `l/1` texts (no bindings): one label per `FeedFilterNearbyLive.radii/0`
              labels: %{
                "anywhere" => l("Anywhere"),
-               5 => l("5 km or mi"),
                10 => l("10 km or mi"),
                25 => l("25 km or mi"),
                50 => l("50 km or mi"),

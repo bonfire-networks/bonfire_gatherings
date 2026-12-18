@@ -794,6 +794,36 @@ defmodule Bonfire.Gatherings.Web.EventsPageTest do
              5
   end
 
+  # the test env has no search index, so the page itself never shows the search icon
+  describe "search button" do
+    test "the header's search icon starts open only when the URL has a search" do
+      assert [{Bonfire.Gatherings.Web.EventsSearchButtonLive, [open: false]}, _new_event] =
+               Bonfire.Gatherings.Web.EventsLive.header_aside(true, nil)
+
+      assert [{Bonfire.Gatherings.Web.EventsSearchButtonLive, [open: true]}, _new_event] =
+               Bonfire.Gatherings.Web.EventsLive.header_aside(true, nil, "festival")
+
+      assert [{Bonfire.Gatherings.Web.NewEventButtonLive, []}] =
+               Bonfire.Gatherings.Web.EventsLive.header_aside(true, :past, "festival")
+    end
+
+    test "the search icon tells assistive tech whether the form is open" do
+      for {open, expanded} <- [{false, "false"}, {true, "true"}] do
+        [button] =
+          Phoenix.LiveViewTest.render_component(
+            &Bonfire.Gatherings.Web.EventsSearchButtonLive.render/1,
+            __context__: %{},
+            open: open
+          )
+          |> Floki.parse_fragment!()
+          |> Floki.find("[data-role=events_search_toggle]")
+
+        assert Floki.attribute(button, "aria-expanded") == [expanded]
+        assert Floki.attribute(button, "aria-controls") == ["events_search"]
+      end
+    end
+  end
+
   describe "feed filters" do
     # the list view's filters are the customize-feed widget in the sidebar, as on the feeds: its "More filters" opens the editor
     defp open_filters(session) do
@@ -812,7 +842,6 @@ defmodule Bonfire.Gatherings.Web.EventsPageTest do
 
     defp apply_filters(session) do
       session
-      |> click_button("Apply filters")
       |> wait_async()
     end
 
@@ -830,11 +859,11 @@ defmodule Bonfire.Gatherings.Web.EventsPageTest do
       |> refute_has("[data-role=feed_override_toggle][name='scope[group_activity]']")
       |> refute_has("[data-role=feed_override_toggle][name='scope[replies]']")
       |> assert_has("[data-role=feed_override_toggle][name='scope[boosts]']")
-      # Happening and Nearby are above "More filters", and not in it
-      |> assert_has("[data-role=feed_top_filters] [data-row=happening]")
+      # Nearby is above "More filters"; Happening is in it, as the calendar above takes its row's place
       |> assert_has("[data-role=feed_top_filters] [data-row=nearby]")
+      |> refute_has("[data-role=feed_top_filters] [data-row=happening]")
       |> open_filters()
-      |> refute_has("[data-role=feed_advanced_filters_wrapper] [data-row=happening]")
+      |> assert_has("[data-role=feed_advanced_filters_wrapper] [data-row=happening]")
       |> refute_has("[data-role=feed_advanced_filters_wrapper] [data-row=nearby]")
       |> assert_has("[data-role=feed_advanced_filters_wrapper] [data-row=time_range]")
       |> refute_has("[data-row=object_types]")
@@ -842,6 +871,61 @@ defmodule Bonfire.Gatherings.Web.EventsPageTest do
       |> refute_has("[data-row=media_types]")
     end
 
+    # the count on the toggle is of rows changed from the list's own defaults, so a row set and then set back is not counted
+    test "the count on \"More filters\" goes back to none when a row is set back to its default",
+         %{conn: conn, me: me} do
+      event!(me, "Harvest Supper", hours(48), hours(50))
+
+      conn
+      |> visit("/events")
+      |> wait_async()
+      |> refute_has("[data-role=feed_advanced_filters_count]")
+      |> open_filters()
+      |> click_button("[data-row=origin] [role=radio]", "This instance")
+      |> wait_async()
+      |> click_button("[data-role=open_modal]", "Fewer filters")
+      |> assert_has("[data-role=feed_advanced_filters_count]", text: "1")
+      |> open_filters()
+      |> click_button("[data-row=origin] [role=radio]", "Anywhere")
+      |> wait_async()
+      |> click_button("[data-role=open_modal]", "Fewer filters")
+      |> refute_has("[data-role=feed_advanced_filters_count]")
+    end
+
+    # the people pickers send their empty selection as they mount: that is no change, so it must not reload the list
+    test "opening \"More filters\" applies nothing until a row changes", %{conn: conn} do
+      other = fake_user!()
+
+      conn
+      |> visit("/events")
+      |> open_filters()
+      |> unwrap(fn view ->
+        :erlang.trace(view.pid, true, [:receive])
+        form = "#feed_preferences_details_events_author_form"
+        field = "feed_preferences_details_events_include_people"
+
+        Phoenix.LiveViewTest.element(view, form)
+        |> Phoenix.LiveViewTest.render_change(%{"multi_select" => %{field => []}})
+
+        refute_receive {:trace, _, :receive,
+                        {Bonfire.UI.Social.FeedFiltersModalContentLive, :apply, _}},
+                       500
+
+        # control: a real selection does apply
+        html =
+          Phoenix.LiveViewTest.element(view, form)
+          |> Phoenix.LiveViewTest.render_change(%{"multi_select" => %{field => [other.id]}})
+
+        assert_receive {:trace, _, :receive,
+                        {Bonfire.UI.Social.FeedFiltersModalContentLive, :apply, _}},
+                       1000
+
+        :erlang.trace(view.pid, false, [:receive])
+        html
+      end)
+    end
+
+    # (the list view's sidebar has the calendar in the row's place, so the row is tried in the tile view's inline panel)
     test "choosing a value in the Happening row above \"More filters\" narrows the list at once, with no Apply",
          %{conn: conn, me: me} do
       event!(me, "Running Fair", hours(-1), hours(1))
@@ -849,15 +933,17 @@ defmodule Bonfire.Gatherings.Web.EventsPageTest do
 
       conn
       |> visit("/events")
+      |> within("[data-id=events_layout]", &choose(&1, "Tiles"))
       |> wait_async()
       # control: both are listed before choosing
       |> assert_has("[data-id=event_preview]", text: "Running Fair")
       |> assert_has("[data-id=event_preview]", text: "Later Supper")
-      |> refute_has("[data-role=feed_top_filters] [data-role=apply_filters]")
+      |> click_button("[data-role=toggle_filters]", "Filters")
+      |> refute_has("[data-role=events_filters] [data-role=feed_top_filters] [data-role=apply_filters]")
       |> unwrap(fn view ->
         view
         |> Phoenix.LiveViewTest.element(
-          "[data-role=feed_top_filters] [data-row=happening] form[phx-change]"
+          "[data-role=events_filters] [data-role=feed_top_filters] [data-row=happening] form[phx-change]"
         )
         |> Phoenix.LiveViewTest.render_change(%{"happening" => "current"})
       end)

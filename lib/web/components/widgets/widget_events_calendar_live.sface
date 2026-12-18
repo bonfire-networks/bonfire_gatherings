@@ -1,0 +1,112 @@
+<div id={@id} data-id="events_calendar">
+  {!-- its own header, not `widget_title`, so the year can be lighter than the month --}
+  <Bonfire.UI.Common.WidgetBlockLive
+    standalone
+    aria_label={Bonfire.Common.DatesTimes.format(@month, format: "LLLL y")}
+  >
+    <div class="flex items-center justify-between pb-2" data-role="calendar_header">
+      {!-- a heading div, as `WidgetBlockLive`'s own (the sidebar's styles reset an `h2`), at the weight of the other widgets' titles --}
+      <div role="heading" aria-level="2" class="text-base font-medium text-base-content" aria-live="polite">
+        {Bonfire.Common.DatesTimes.format(@month, format: "LLLL")}
+        <span class="font-normal text-muted">{@month.year}</span>
+      </div>
+      <div class="flex items-center gap-0.5">
+        {#case @subscribe_feed}
+          {#match {feed_name, params}}
+            <StatefulComponent
+              module={Bonfire.Gatherings.Web.WidgetEventsSubscribeLive}
+              id="events_subscribe"
+              feed_name={feed_name}
+              params={params}
+            />
+          {#match _}
+        {/case}
+        <button
+          type="button"
+          data-role="calendar_previous"
+          phx-click="previous_month"
+          phx-target={@myself}
+          aria-label={l("Previous month")}
+          class="btn btn-ghost btn-circle btn-sm text-muted"
+        >
+          <#Icon iconify="carbon:chevron-left" class="size-4" />
+        </button>
+        <button
+          type="button"
+          data-role="calendar_next"
+          phx-click="next_month"
+          phx-target={@myself}
+          aria-label={l("Next month")}
+          class="btn btn-ghost btn-circle btn-sm text-muted"
+        >
+          <#Icon iconify="carbon:chevron-right" class="size-4" />
+        </button>
+      </div>
+    </div>
+
+    <table class="w-full table-fixed text-center" aria-label={l("Pick a day")}>
+      <thead>
+        <tr>
+          {#for day <- hd(@weeks)}
+            <th scope="col" class="pb-1.5 type-caption font-medium text-subtle">
+              <abbr title={Bonfire.Common.DatesTimes.format(day, format: "EEEE")} class="no-underline">{Bonfire.Common.DatesTimes.format(day, format: "EEEEE")}</abbr>
+            </th>
+          {/for}
+        </tr>
+      </thead>
+      <tbody>
+        {#for week <- @weeks}
+          <tr>
+            {#for day <- week}
+              <td class="p-0.5">
+                {#if day.month == @month.month}
+                  {!-- a second click on the picked day clears it --}
+                  {#case MapSet.member?(@days, day)}
+                    {#match has_events?}
+                      <button
+                        type="button"
+                        data-role="calendar_day"
+                        data-date={Date.to_iso8601(day)}
+                        phx-click="pick_day"
+                        phx-value-date={Date.to_iso8601(day)}
+                        phx-target={@myself}
+                        aria-pressed={to_string(day == @selected)}
+                        aria-current={if day == @today, do: "date"}
+                        aria-label={if has_events?,
+                          do: l("%{date}, has events", date: Bonfire.Common.DatesTimes.format(day, format: "EEEE, MMMM d")),
+                          else: Bonfire.Common.DatesTimes.format(day, format: "EEEE, MMMM d")}
+                        class={
+                          "relative mx-auto grid place-items-center size-9 rounded-full text-sm tabular-nums transition-colors",
+                          day_tone(day, @today, @selected, has_events?),
+                          "bg-base-content text-base-100": day == @selected,
+                          "hover:bg-fill hover:text-base-content": day != @selected,
+                          "ring-[1.5px] ring-inset ring-primary": day == @today and day != @selected,
+                          "font-semibold": has_events?
+                        }
+                      >
+                        {day.day}
+                        <span
+                          :if={has_events?}
+                          data-role="calendar_dot"
+                          aria-hidden="true"
+                          class={
+                            "absolute bottom-1 size-1 rounded-full",
+                            "bg-base-100": day == @selected,
+                            "bg-primary": day != @selected,
+                            "opacity-50": day != @selected and Date.compare(day, @today) == :lt
+                          }
+                        />
+                      </button>
+                  {/case}
+                {#else}
+                  {!-- the days of the months before and after: an empty cell, which keeps the shape of the weeks without competing with this month's days --}
+                  <span aria-hidden="true" class="block size-9 mx-auto" />
+                {/if}
+              </td>
+            {/for}
+          </tr>
+        {/for}
+      </tbody>
+    </table>
+  </Bonfire.UI.Common.WidgetBlockLive>
+</div>

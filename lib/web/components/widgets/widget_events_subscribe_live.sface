@@ -1,0 +1,46 @@
+{!-- panel: `p-card` and `border-t-hair` to line up with Feed preferences; header: an icon, as "Subscribe" in words did not fit beside the month --}
+<div
+  id={@id}
+  class={
+    "inline-flex": @placement == :header,
+    "p-card border-t-hair border-divider": @placement == :panel
+  }
+>
+  {!-- `normal-case tracking-normal`: in the header, the menu would take the header's uppercase label style --}
+  <Dropdown
+    id={"#{@id}_menu"}
+    position={if @placement == :header, do: "bottom-end", else: "bottom-start"}
+    panel_class="!w-56 normal-case tracking-normal"
+    wrapper_class="inline-block"
+    trigger_class={if @placement == :header,
+      do: "btn btn-ghost btn-circle btn-sm text-muted",
+      else: "btn btn-sm btn-outline border-divider gap-2"}
+    wrapper_opts={["data-role": "subscribe_in_calendar"]}
+    trigger_opts={if @placement == :header, do: [title: l("Subscribe in calendar")], else: []}
+  >
+    {!-- no `label`, so screen readers announce the trigger's own text, hidden beside the icon in the header --}
+    <:trigger>
+      <#Icon iconify="ph:calendar-plus" class="size-4" />
+      {#if @placement == :header}
+        <span class="sr-only">{l("Subscribe in calendar")}</span>
+      {#else}
+        <span>{l("Subscribe in calendar")}</span>
+        <#Icon iconify="ph:caret-down-bold" class="size-3" />
+      {/if}
+    </:trigger>
+    <Bonfire.Gatherings.Web.SubscribeInCalendarLive
+      id={@id}
+      feed_name={@feed_name}
+      url={Bonfire.Gatherings.Web.EventsLive.subscribe_url(@feed_name, @params, @__context__, @subscription_links_reset)}
+    />
+    {!-- for a signed-in user only: the button renders nothing for a guest, who has no token --}
+    <li :if={current_user_id(@__context__)}>
+      <StatelessComponent
+        module={maybe_component(Bonfire.UI.Me.ResetSubscriptionLinkLive, @__context__)}
+        feed_name={@feed_name}
+        target={@myself}
+        class="w-full text-left text-muted"
+      />
+    </li>
+  </Dropdown>
+</div>

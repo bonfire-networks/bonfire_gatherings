@@ -67,7 +67,8 @@ defmodule Bonfire.Gatherings.Web.EventsTopicStyleTest do
   end
 
   describe "the chips" do
-    test "a chip has its topic's swatch and icon; a topic with neither has the hashed swatch and no icon",
+    # the chips are text only: the topic's icon shows on the event's badge, not on its chip
+    test "a chip has its topic's swatch and name, and no icon; a topic with no colour has the hashed swatch",
          %{conn: conn, me: me} do
       jazz = topic!(me, "Jazz", colour: "violet", icon: "ph:music-notes-fill")
       pottery = topic!(me, "Pottery")
@@ -76,8 +77,8 @@ defmodule Bonfire.Gatherings.Web.EventsTopicStyleTest do
 
       conn
       |> visit("/events")
-      |> assert_has("[data-id=events_categories] a.topic-violet [iconify='ph:music-notes-fill']")
       |> assert_has("[data-id=events_categories] a.topic-violet", text: "Jazz")
+      |> refute_has("[data-id=events_categories] a [iconify]")
       |> assert_has(
         "[data-id=events_categories] a.#{Swatches.class(Swatches.from_seed(id(pottery)))}",
         text: "Pottery"
@@ -135,8 +136,8 @@ defmodule Bonfire.Gatherings.Web.EventsTopicStyleTest do
 
       conn
       |> visit("/events")
-      # the icon, for the one that picked one
-      |> assert_has("[data-id=events_categories] a [iconify='ph:music-notes-fill']")
+      # the icon, for the one that picked one, on its badge (the chips are text only)
+      |> assert_has("[data-id=events_categories] a", text: "Jazz")
       |> assert_has(
         "[data-id=event_preview] [data-role=event_badge] [iconify='ph:music-notes-fill']"
       )
