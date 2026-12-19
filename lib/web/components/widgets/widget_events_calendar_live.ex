@@ -181,11 +181,23 @@ defmodule Bonfire.Gatherings.Web.WidgetEventsCalendarLive do
     assign(socket,
       weeks: weeks(socket.assigns.month, socket.assigns.first_weekday),
       days:
-        Events.start_days(socket.assigns.month, filters,
-          current_user: current_user(socket),
-          feed_name: socket.assigns.feed_name,
-          time_zone: socket.assigns.time_zone
-        )
+        try do
+          Events.start_days(socket.assigns.month, filters,
+            current_user: current_user(socket),
+            feed_name: socket.assigns.feed_name,
+            time_zone: socket.assigns.time_zone
+          )
+        rescue
+          # a failed load shows the month with no dots, instead of taking the page down (not cached, as events change outside this module)
+          e ->
+            Bonfire.Common.Errors.debug_exception(
+              "Could not load the days with events, showing none",
+              e,
+              __STACKTRACE__
+            )
+
+            []
+        end
         |> MapSet.new()
     )
   end

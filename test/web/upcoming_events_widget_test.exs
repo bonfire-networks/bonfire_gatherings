@@ -63,6 +63,14 @@ defmodule Bonfire.Gatherings.Web.UpcomingEventsWidgetTest do
     event!(hidden, "Secret picnic")
     event!(outsider, "Unrelated meetup")
 
+    # the list of every event is cached once for guests and once for everyone signed in, so one test's list would be served to the next
+    for viewer <- [nil, member], limit <- 1..24 do
+      Bonfire.Common.Cache.remove(
+        Bonfire.Gatherings.Web.WidgetUpcomingEventsLive.cache_key(nil, viewer, limit),
+        async: false
+      )
+    end
+
     {:ok, owner: owner, member: member, circle: circle}
   end
 

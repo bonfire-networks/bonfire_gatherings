@@ -6,6 +6,8 @@
       widget_subtitle={e(circle, :named, :name, nil)}
       view_all_to="/events"
       view_all_label={l("All events")}
+      reset_cache_event="Bonfire.Gatherings.Web.WidgetUpcomingEventsLive:reset_upcoming_events"
+      reset_cache_values={@reset_values}
     >
       {#case @layout}
         {#match :rows}
