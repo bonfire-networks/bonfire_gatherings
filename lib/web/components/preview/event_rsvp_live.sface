@@ -64,12 +64,14 @@
                 <button
                   type="button"
                   data-role="rsvp_boost"
-                  phx-click="Bonfire.Social.Boosts:boost"
+                  data-boosted={to_string(!!@my_boost)}
+                  phx-click={if @my_boost, do: "Bonfire.Social.Boosts:undo", else: "Bonfire.Social.Boosts:boost"}
+                  phx-target={@myself}
                   phx-value-id={id(@object)}
                   class="flex py-2 px-3 gap-2"
                 >
-                  <#Icon iconify="ph:rocket-launch-fill" class="size-4.5" />
-                  {l("Boost")}
+                  <#Icon iconify="ph:rocket-launch-fill" class={"size-4.5", "text-success": @my_boost} />
+                  {if @my_boost, do: l("Boosted"), else: l("Boost")}
                 </button>
               {/if}
             </li>

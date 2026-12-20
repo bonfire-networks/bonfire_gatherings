@@ -536,6 +536,32 @@ defmodule Bonfire.Gatherings.Web.EventRsvpTest do
     assert :going = RSVPs.my_answer(user, event)
   end
 
+  test "Boost in the dropdown shows the boosted state afterwards, as the activity's boost button does, and boosting again is not offered",
+       %{event: event} do
+    {user, conn} = signed_in()
+
+    conn
+    |> open(event)
+    |> assert_has("[data-role=rsvp_going_menu] [data-role=rsvp_boost][data-boosted=false]")
+    |> click_button("[data-role=rsvp_going_menu] [data-role=rsvp_boost]", "Boost")
+    |> assert_has("[data-role=rsvp_going_menu] [data-role=rsvp_boost][data-boosted=true]",
+      text: "Boosted"
+    )
+    |> assert_has("[data-role=rsvp_interested_menu] [data-role=rsvp_boost][data-boosted=true]",
+      text: "Boosted"
+    )
+    |> refute_has("[role=alert]", text: "already boosted")
+
+    assert Bonfire.Social.Boosts.boosted?(user, event)
+
+    # a page opened after boosting starts in the boosted state
+    conn
+    |> open(event)
+    |> assert_has("[data-role=rsvp_going_menu] [data-role=rsvp_boost][data-boosted=true]",
+      text: "Boosted"
+    )
+  end
+
   test "going and interested have Boost in their dropdown, which boosts the event; not going has Hide, which hides it",
        %{event: event} do
     {user, conn} = signed_in()

@@ -254,6 +254,7 @@ defmodule Bonfire.Gatherings.LiveHandler do
       object_boundary: e(assigns, :object_boundary, nil),
       viewing_main_object: e(assigns, :viewing_main_object, false),
       previous_my_answer: e(assigns, :my_answer, nil),
+      previous_my_boost: e(assigns, :my_boost, nil),
       previous_my_request: e(assigns, :my_request, nil),
       previous_counts: e(assigns, :counts, nil)
     }
@@ -271,6 +272,14 @@ defmodule Bonfire.Gatherings.LiveHandler do
     my_answers = if current_user, do: RSVPs.my_answers(current_user, ids), else: %{}
     counts = RSVPs.counts(Enum.map(components, & &1.object))
     requested = RSVPs.requested_ids(current_user, ids)
+
+    # the same lookup as the boost button's own batch preload
+    my_boosts =
+      if current_user,
+        do:
+          Bonfire.Social.Boosts.get!(current_user, ids, preload: false, skip_boundary_check: true)
+          |> Map.new(fn boost -> {e(boost, :edge, :object_id, nil), true} end),
+        else: %{}
 
     Map.new(components, fn component ->
       # the creator's character and peered are what `is_local?` reads
@@ -301,6 +310,7 @@ defmodule Bonfire.Gatherings.LiveHandler do
            MapSet.member?(requested, component.object_id) ||
              component.previous_my_request == true,
          my_answer: Map.get(my_answers, component.object_id) || component.previous_my_answer,
+         my_boost: Map.get(my_boosts, component.object_id) || component.previous_my_boost,
          counts: Map.get(counts, component.object_id) || component.previous_counts,
          answers_list: if(organiser?, do: organiser_list(current_user, object)),
          requests_list: if(organiser?, do: requests_list(current_user, object))

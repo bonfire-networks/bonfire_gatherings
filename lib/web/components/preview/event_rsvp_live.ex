@@ -13,6 +13,9 @@ defmodule Bonfire.Gatherings.Web.EventRSVPLive do
 
   # the viewer's answer: `:going`, `:interested`, `:not_going` or nil
   prop my_answer, :any, default: nil
+
+  # whether the viewer boosted the event: set by the boost handler (`Bonfire.Social.Boosts.LiveHandler`) when the Boost entry is clicked, whose event this component receives
+  prop my_boost, :any, default: nil
   # `%{going: n, interested: n}`, nil until loaded
   prop counts, :any, default: nil
   # `[%{answer:, person:}]`, only for the organiser
