@@ -115,10 +115,13 @@ defmodule Bonfire.Gatherings.EventPresets do
 
     selected = matching && get(matching)
 
-    # who can invite matters only where people are invited: an invite-only event
-    who_can_invite =
+    # the choice is for where only invited people attend: on any other event, anyone who can see it may invite
+    {who_can_invite, levels} =
       if membership == "invite_only",
-        do: who_can_invite_for(e(smart_input_opts, :type_policy_who_can_invite, nil), context)
+        do:
+          {who_can_invite_for(e(smart_input_opts, :type_policy_who_can_invite, nil), context),
+           Bonfire.Gatherings.WhoCanInvite.levels()},
+        else: {"anyone_who_can_see", ["anyone_who_can_see"]}
 
     %{
       label: l("Who can see and attend"),
@@ -126,12 +129,12 @@ defmodule Bonfire.Gatherings.EventPresets do
       selected_label: (selected && selected.label) || l("Custom"),
       description: l("Choose who can see the event and who can attend it."),
       to_boundaries: to_boundaries,
-      fields:
-        %{"policy_choice" => matching || key, "policy_membership" => membership}
-        |> then(
-          &if(who_can_invite, do: Map.put(&1, "policy_who_can_invite", who_can_invite), else: &1)
-        ),
-      extra_sections: if(who_can_invite, do: [who_can_invite_section(who_can_invite)], else: []),
+      fields: %{
+        "policy_choice" => matching || key,
+        "policy_membership" => membership,
+        "policy_who_can_invite" => who_can_invite
+      },
+      extra_sections: [who_can_invite_section(who_can_invite, levels)],
       options:
         for key <- keys(), preset = get(key) do
           %{
@@ -169,36 +172,45 @@ defmodule Bonfire.Gatherings.EventPresets do
       Bonfire.Gatherings.WhoCanInvite.cast(slug) ||
         Bonfire.Gatherings.WhoCanInvite.default(current_user(context))
 
-  defp who_can_invite_section(chosen) do
+  defp who_can_invite_section(chosen, levels) do
     %{
       id: "who_can_invite",
       title: l("Who can invite"),
-      options: [
-        %{
-          id: "organisers",
-          label: l("Only organisers"),
-          description: l("Only you and the other organisers can invite people."),
-          selected?: chosen == "organisers"
-        },
-        %{
-          id: "one_level",
-          label: l("Organisers and the people they invite"),
-          description:
-            l("People you invite can invite others too, but those they invite cannot."),
-          selected?: chosen == "one_level"
-        },
-        %{
-          id: "chain",
-          label: l("Anyone invited"),
-          description:
-            l(
-              "Everyone invited can invite others, who can invite others in turn: you do not control who gets invited."
-            ),
-          selected?: chosen == "chain"
-        }
-      ]
+      options: Enum.filter(who_can_invite_options(chosen), &(&1.id in levels))
     }
   end
+
+  defp who_can_invite_options(chosen),
+    do: [
+      %{
+        id: "organisers",
+        label: l("Only organisers"),
+        description: l("Only you and the other organisers can invite people."),
+        selected?: chosen == "organisers"
+      },
+      %{
+        id: "one_level",
+        label: l("Organisers and the people they invite"),
+        description: l("People you invite can invite others too, but those they invite cannot."),
+        selected?: chosen == "one_level"
+      },
+      %{
+        id: "chain",
+        label: l("Anyone invited"),
+        description:
+          l(
+            "Everyone invited can invite others, who can invite others in turn: you do not control who gets invited."
+          ),
+        selected?: chosen == "chain"
+      },
+      %{
+        id: "anyone_who_can_see",
+        label: l("Anyone who can see it"),
+        description:
+          l("Everyone who can see the event can invite others to it, without being invited."),
+        selected?: chosen == "anyone_who_can_see"
+      }
+    ]
 
   @doc "What choosing in the dropdown (`%{\"id\" => preset key}`) or in the section (`%{\"choice\" => membership slug}`) sets, as `{:ok, boundary to hold (nil to keep the current one), new smart_input_opts entries}`."
   def choose(params, smart_input_opts, context)

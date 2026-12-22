@@ -22,20 +22,38 @@ defmodule Bonfire.Gatherings.LiveHandler do
     current_user = current_user_required!(socket)
     event = e(assigns(socket), :object, nil)
 
-    case RSVPs.answer(current_user, event, Map.fetch!(@answers, answer)) do
+    event = repo().maybe_preload(event, [:time_span, created: [creator: [character: :peered]]])
+
+    remote? = not Bonfire.Social.is_local?(event)
+
+    # clicking Requested again takes back a request sent to another instance, as clicking it on a follow button does
+    result =
+      if remote? and answer == "going" and e(assigns(socket), :my_request, nil) == :requested,
+        do: RSVPs.withdraw_request(current_user, event),
+        else: RSVPs.answer(current_user, event, Map.fetch!(@answers, answer))
+
+    case result do
       # going, on an event people ask to attend: sent to the organiser, whose decision records the answer
       {:ok, :requested} ->
-        {:noreply, assign(socket, my_request: true)}
+        socket = assign(socket, my_request: :requested)
+        Bonfire.UI.Common.listen_for_request_answers([socket], :my_request)
+        {:noreply, socket}
 
       {:ok, _answer} ->
         {:noreply,
          socket
          |> assign(
+           # a recorded answer leaves no request pending
+           my_request: false,
            my_answer: RSVPs.my_answer(current_user, event),
            counts: RSVPs.counts(event),
            answers_list:
              if(e(assigns(socket), :answers_list, nil), do: organiser_list(current_user, event))
          )}
+
+      # a page left open past the event's end: expected, so nothing is logged
+      {:error, :event_ended} ->
+        {:noreply, assign_error(socket, error_text(:event_ended))}
 
       {:error, message} when is_binary(message) ->
         {:noreply, assign_error(socket, message)}
@@ -179,6 +197,7 @@ defmodule Bonfire.Gatherings.LiveHandler do
     do: e(invitee, :profile, :name, nil) || e(invitee, :character, :username, nil) || l("someone")
 
   defp error_text(reason) when is_binary(reason), do: reason
+  defp error_text(:event_ended), do: l("This event has ended")
   defp error_text(_reason), do: l("not possible")
 
   defp invited_text(invited),
@@ -282,16 +301,17 @@ defmodule Bonfire.Gatherings.LiveHandler do
         else: %{}
 
     Map.new(components, fn component ->
-      # the creator's character and peered are what `is_local?` reads
+      # the creator's character and peered are what `is_local?` reads, and the time span what `Events.ended?/2` does
       object =
-        repo().maybe_preload(component.object, created: [creator: [character: :peered]])
+        repo().maybe_preload(component.object, [
+          :time_span,
+          created: [creator: [character: :peered]]
+        ])
 
       may_join? = may?(current_user, :join, object, component)
 
-      # an event hosted here that the viewer may not join but may ask to
-      ask_to_attend? =
-        not may_join? and Bonfire.Social.is_local?(object) and
-          may?(current_user, :request, object, component)
+      # an event that the viewer may not join but may ask to
+      ask_to_attend? = not may_join? and may?(current_user, :request, object, component)
 
       # a guest holds no verb, so what a person on another instance could do is read from the membership the event was given: open takes a join and on request takes a request, while for local members only and invite only the host would refuse
       remote_may_attend? =
@@ -306,9 +326,15 @@ defmodule Bonfire.Gatherings.LiveHandler do
        %{
          rsvp_enabled: may_join? or ask_to_attend? or remote_may_attend?,
          ask_to_attend: ask_to_attend?,
+         ended: Events.ended?(object),
+         # `:requested`, as `listen_for_request_answers/2` reads it
          my_request:
-           MapSet.member?(requested, component.object_id) ||
-             component.previous_my_request == true,
+           if(
+             MapSet.member?(requested, component.object_id) or
+               component.previous_my_request == :requested,
+             do: :requested,
+             else: false
+           ),
          my_answer: Map.get(my_answers, component.object_id) || component.previous_my_answer,
          my_boost: Map.get(my_boosts, component.object_id) || component.previous_my_boost,
          counts: Map.get(counts, component.object_id) || component.previous_counts,
@@ -334,6 +360,18 @@ defmodule Bonfire.Gatherings.LiveHandler do
       counts: RSVPs.counts(event),
       answers_list: organiser_list(current_user, event),
       requests_list: requests_list(current_user, event)
+    )
+  end
+
+  @doc "Reloads the viewer's answer and the counts on an event's RSVP block, once the organiser elsewhere answered their request to attend. Three queries per block."
+  def refresh_answered(socket) do
+    current_user = current_user(socket)
+    event = e(assigns(socket), :object, nil)
+
+    assign(socket,
+      my_request: false,
+      my_answer: RSVPs.my_answer(current_user, event),
+      counts: RSVPs.counts(event)
     )
   end
 

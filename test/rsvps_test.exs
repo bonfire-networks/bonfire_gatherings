@@ -163,7 +163,7 @@ defmodule Bonfire.Gatherings.RSVPsTest do
       Tesla.Mock.mock(fn env -> ActivityPub.Test.HttpRequestMock.request(env) end)
       remote = Bonfire.Social.Fake.fake_remote_user!()
       me = fake_user!(fake_account!())
-      event = event!(remote, "public", nil)
+      event = event!(remote, "public", "invite_only")
 
       refute Bonfire.Boundaries.can?(me, :join, event)
 
@@ -324,6 +324,100 @@ defmodule Bonfire.Gatherings.RSVPsTest do
         assert %{person: listed} = Enum.find(list, &(&1.answer == answer))
         assert listed.profile.name == person.profile.name
       end
+    end
+  end
+
+  describe "an event that has ended" do
+    setup do
+      organiser = fake_user!(fake_account!())
+
+      {:ok, organiser: organiser, me: fake_user!(fake_account!()), event: event!(organiser)}
+    end
+
+    defp seconds_from_now(seconds), do: DateTime.add(DateTime.utc_now(), seconds, :second)
+
+    # moves the event in time, as waiting would: an event is answered before it ends and read again after
+    defp moved(event, has_beginning, has_end) do
+      import Ecto.Query
+
+      from(t in Bonfire.Data.Time.TimeSpan, where: t.id == ^event.id)
+      |> Repo.update_all(set: [has_beginning: has_beginning, has_end: has_end])
+
+      Repo.get!(Bonfire.Gatherings.Event, event.id)
+    end
+
+    defp ended(event), do: moved(event, seconds_from_now(-7200), seconds_from_now(-3600))
+
+    defp today, do: DateTime.new!(Date.utc_today(), ~T[00:00:00.000000])
+
+    test "takes no answer, and records nothing", %{me: me, event: event} do
+      event = ended(event)
+
+      for answer <- [:going, :interested, :not_going] do
+        assert {:error, :event_ended} = RSVPs.answer(me, event, answer)
+      end
+
+      assert [] = answer_edges(me, event)
+    end
+
+    test "keeps the answer given before it ended, which can no longer be changed or withdrawn", %{
+      me: me,
+      event: event
+    } do
+      assert {:ok, _} = RSVPs.answer(me, event, :going)
+      event = ended(event)
+
+      assert {:error, :event_ended} = RSVPs.answer(me, event, :not_going)
+      assert {:error, :event_ended} = RSVPs.remove(me, event)
+      assert {:error, :event_ended} = RSVPs.withdraw_request(me, event)
+      assert :going = RSVPs.my_answer(me, event)
+    end
+
+    test "is read from the database, whatever the event passed in was loaded with", %{
+      me: me,
+      event: event
+    } do
+      assert {:ok, _} = RSVPs.answer(me, event, :going)
+      stale = Repo.preload(event, :time_span)
+      ended(event)
+
+      refute Events.ended?(stale), "control: the struct still says it is ahead"
+      assert {:error, :event_ended} = RSVPs.answer(me, stale, :not_going)
+      assert {:error, :event_ended} = RSVPs.remove(me, stale)
+      assert {:error, :event_ended} = RSVPs.withdraw_request(me, stale)
+      assert :going = RSVPs.my_answer(me, event)
+    end
+
+    test "takes an answer while its end is still ahead", %{me: me, event: event} do
+      event = moved(event, seconds_from_now(-7200), seconds_from_now(3600))
+
+      assert {:ok, _} = RSVPs.answer(me, event, :going)
+    end
+
+    test "with no end, has ended once the day it started on is over", %{me: me, event: event} do
+      event = moved(event, DateTime.add(today(), -1, :second), nil)
+
+      assert {:error, :event_ended} = RSVPs.answer(me, event, :going)
+    end
+
+    test "with no end, takes an answer on the day it started", %{me: me, event: event} do
+      event = moved(event, today(), nil)
+
+      assert {:ok, _} = RSVPs.answer(me, event, :going)
+    end
+
+    test "with no end, the day is the one in the event's time zone" do
+      # 12:00 UTC on 1 June is 2 June in Kiritimati (UTC+14), which ends there at 10:00 UTC on 2 June
+      event = %{
+        time_span: %{
+          has_beginning: ~U[2030-06-01 12:00:00Z],
+          has_end: nil,
+          timezone: "Pacific/Kiritimati"
+        }
+      }
+
+      refute Events.ended?(event, ~U[2030-06-02 09:00:00Z])
+      assert Events.ended?(event, ~U[2030-06-02 11:00:00Z])
     end
   end
 end

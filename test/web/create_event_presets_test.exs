@@ -305,6 +305,32 @@ defmodule Bonfire.Gatherings.Web.CreateEventPresetsTest do
     end
   end
 
+  describe "the boundary modal's Who can invite section" do
+    test "holds only \"Anyone who can see it\" on an open event, and all four on an invite-only one",
+         %{user: user, account: account} do
+      with_event_composer(user, account, fn composer ->
+        section = "[data-role=who_can_invite_section]"
+        anyone = "#{section} [data-type-policy-section=anyone_who_can_see]"
+
+        composer |> element("#define_permissions button[data-role=open_modal]") |> render_click()
+        assert has_element?(composer, section, "Who can invite")
+        assert has_element?(composer, "#{anyone}[checked]")
+        assert has_element?(composer, section, "Anyone who can see it")
+
+        for level <- ["organisers", "one_level", "chain"],
+            do: refute(has_element?(composer, "#{section} [data-type-policy-section=#{level}]"))
+
+        choose_preset(composer, "private")
+        composer |> element("#define_permissions button[data-role=open_modal]") |> render_click()
+
+        for level <- ["organisers", "chain", "anyone_who_can_see"],
+            do: assert(has_element?(composer, "#{section} [data-type-policy-section=#{level}]"))
+
+        assert has_element?(composer, "#{section} [data-type-policy-section=one_level][checked]")
+      end)
+    end
+  end
+
   describe "the default event preset" do
     test "follows the default post boundary when unset" do
       for {post_default, expected} <- [
