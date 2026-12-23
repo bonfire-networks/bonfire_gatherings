@@ -161,7 +161,7 @@ defmodule Bonfire.Gatherings.Web.EventsNearbyDefaultTest do
   describe "remembering" do
     defp choose_radius(session, radius) do
       session
-      |> click_button("[data-role=open_modal]", "More filters")
+      |> click_button("[data-role=open_modal]", "Filters")
       |> unwrap(fn view ->
         view
         |> Phoenix.LiveViewTest.element("[data-row=nearby] form[phx-change]")

@@ -825,11 +825,11 @@ defmodule Bonfire.Gatherings.Web.EventsPageTest do
   end
 
   describe "feed filters" do
-    # the list view's filters are the customize-feed widget in the sidebar, as on the feeds: its "More filters" opens the editor
+    # the list view's filters are the customize-feed widget in the sidebar, as on the feeds: its "Filters" opens the editor
     defp open_filters(session) do
       session
       |> wait_async()
-      |> click_button("[data-role=open_modal]", "More filters")
+      |> click_button("[data-role=open_modal]", "Filters")
     end
 
     # the tile and map views have no sidebar: a Filters button opens the same widget inline
@@ -837,7 +837,7 @@ defmodule Bonfire.Gatherings.Web.EventsPageTest do
       session
       |> wait_async()
       |> click_button("[data-role=toggle_filters]", "Filters")
-      |> click_button("[data-role=events_filters] [data-role=open_modal]", "More filters")
+      |> click_button("[data-role=events_filters] [data-role=open_modal]", "Filters")
     end
 
     defp apply_filters(session) do
@@ -859,7 +859,7 @@ defmodule Bonfire.Gatherings.Web.EventsPageTest do
       |> refute_has("[data-role=feed_override_toggle][name='scope[group_activity]']")
       |> refute_has("[data-role=feed_override_toggle][name='scope[replies]']")
       |> assert_has("[data-role=feed_override_toggle][name='scope[boosts]']")
-      # Nearby is above "More filters"; Happening is in it, as the calendar above takes its row's place
+      # Nearby is above "Filters"; Happening is in it, as the calendar above takes its row's place
       |> assert_has("[data-role=feed_top_filters] [data-row=nearby]")
       |> refute_has("[data-role=feed_top_filters] [data-row=happening]")
       |> open_filters()
@@ -872,7 +872,7 @@ defmodule Bonfire.Gatherings.Web.EventsPageTest do
     end
 
     # the count on the toggle is of rows changed from the list's own defaults, so a row set and then set back is not counted
-    test "the count on \"More filters\" goes back to none when a row is set back to its default",
+    test "the count on \"Filters\" goes back to none when a row is set back to its default",
          %{conn: conn, me: me} do
       event!(me, "Harvest Supper", hours(48), hours(50))
 
@@ -883,17 +883,17 @@ defmodule Bonfire.Gatherings.Web.EventsPageTest do
       |> open_filters()
       |> click_button("[data-row=origin] [role=radio]", "This instance")
       |> wait_async()
-      |> click_button("[data-role=open_modal]", "Fewer filters")
+      |> click_button("[data-role=open_modal]", "Filters")
       |> assert_has("[data-role=feed_advanced_filters_count]", text: "1")
       |> open_filters()
       |> click_button("[data-row=origin] [role=radio]", "Anywhere")
       |> wait_async()
-      |> click_button("[data-role=open_modal]", "Fewer filters")
+      |> click_button("[data-role=open_modal]", "Filters")
       |> refute_has("[data-role=feed_advanced_filters_count]")
     end
 
     # the people pickers send their empty selection as they mount: that is no change, so it must not reload the list
-    test "opening \"More filters\" applies nothing until a row changes", %{conn: conn} do
+    test "opening \"Filters\" applies nothing until a row changes", %{conn: conn} do
       other = fake_user!()
 
       conn
@@ -901,8 +901,8 @@ defmodule Bonfire.Gatherings.Web.EventsPageTest do
       |> open_filters()
       |> unwrap(fn view ->
         :erlang.trace(view.pid, true, [:receive])
-        form = "#feed_preferences_details_events_author_form"
-        field = "feed_preferences_details_events_include_people"
+        form = "#feed_preferences_who_events_author_form"
+        field = "feed_preferences_who_events_include_people"
 
         Phoenix.LiveViewTest.element(view, form)
         |> Phoenix.LiveViewTest.render_change(%{"multi_select" => %{field => []}})
@@ -926,7 +926,7 @@ defmodule Bonfire.Gatherings.Web.EventsPageTest do
     end
 
     # (the list view's sidebar has the calendar in the row's place, so the row is tried in the tile view's inline panel)
-    test "choosing a value in the Happening row above \"More filters\" narrows the list at once, with no Apply",
+    test "choosing a value in the Happening row above \"Filters\" narrows the list at once, with no Apply",
          %{conn: conn, me: me} do
       event!(me, "Running Fair", hours(-1), hours(1))
       event!(me, "Later Supper", hours(48), hours(50))
@@ -954,7 +954,7 @@ defmodule Bonfire.Gatherings.Web.EventsPageTest do
       |> refute_has("[data-id=event_preview]", text: "Later Supper")
     end
 
-    test "the Happening and Nearby rows are above \"More filters\" in the tile view too, with the Nearby row's location hook and place input",
+    test "the Happening and Nearby rows are above \"Filters\" in the tile view too, with the Nearby row's location hook and place input",
          %{conn: conn, me: me} do
       event!(me, "Harvest Supper", hours(48), hours(50))
 
@@ -971,7 +971,7 @@ defmodule Bonfire.Gatherings.Web.EventsPageTest do
       |> assert_has("[data-row=nearby] [data-role=detect_location]")
       |> assert_has("[data-row=nearby] input[name=place]")
       |> assert_has("[data-row=nearby] [phx-hook]")
-      |> click_button("[data-role=events_filters] [data-role=open_modal]", "More filters")
+      |> click_button("[data-role=events_filters] [data-role=open_modal]", "Filters")
       |> refute_has("[data-role=feed_advanced_filters_wrapper] [data-row=happening]")
       |> refute_has("[data-role=feed_advanced_filters_wrapper] [data-row=nearby]")
     end
@@ -1136,16 +1136,16 @@ defmodule Bonfire.Gatherings.Web.EventsPageTest do
       conn
       |> visit("/events")
       |> wait_async()
-      |> assert_has("select[name=feed_order] option[value=starts_at][selected]",
+      |> assert_has("[data-role=feed_order_option][phx-value-feed_order=starts_at][aria-pressed=true]",
         text: "Soonest first"
       )
       |> assert_has("[data-role=events_day]")
-      |> select("Sort", option: "Newest first")
+      |> click_button("[data-role=feed_order_option]", "Newest first")
       |> wait_async()
       |> assert_has("[data-id=event_preview]", text: "First Thing")
       |> assert_has("[data-id=event_preview]", text: "Second Thing")
       |> refute_has("[data-role=events_day]")
-      |> select("Sort", option: "Soonest first")
+      |> click_button("[data-role=feed_order_option]", "Soonest first")
       |> wait_async()
       |> assert_has("[data-role=events_day]")
     end
@@ -1168,14 +1168,14 @@ defmodule Bonfire.Gatherings.Web.EventsPageTest do
       conn
       |> visit("/events")
       |> wait_async()
-      |> assert_has("[data-role=feed_preferences_widget] select[name=feed_order]")
+      |> assert_has("[data-role=feed_preferences_widget] [data-role=feed_order_option]")
 
       conn
       |> visit("/events/map")
       |> wait_async()
       |> open_inline_filters()
       |> assert_has("[data-role=events_filters] [data-role=feed_preferences_widget]")
-      |> refute_has("select[name=feed_order]")
+      |> refute_has("[data-role=feed_order_option]")
 
       {:ok, view, _html} = Phoenix.LiveViewTest.live(conn, "/events/map")
       html = Phoenix.LiveViewTest.render_hook(view, "set_feed_order", %{"feed_order" => "oldest"})

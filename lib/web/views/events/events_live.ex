@@ -92,14 +92,14 @@ defmodule Bonfire.Gatherings.Web.EventsLive do
       id: "events_feed_preferences",
       feed_name: if(my?, do: :my, else: :events),
       feed_filters: editor_filters(time, filters, map?),
-      # what "More filters" counts changes from: the list's own filters with nothing applied (Nearby, the only default the page adds, is above it)
+      # what "Filters" counts changes from: the list's own filters with nothing applied (Nearby, the only default the page adds, is above it)
       default_filters: editor_filters(time, %{}, map?),
       # a saved feed would not keep the page's own query
       can_save: false,
       # the markers of a map have no order, so no sort row there
       hide_filters: if(map?, do: [:sort_by | @hidden_filters], else: @hidden_filters),
-      # when and where are what people narrow events by: shown above "More filters"
-      # Happening moves into "More filters" where the sidebar's calendar (`WidgetEventsCalendarLive`) picks days; the tile and map views have no calendar, so they keep the row
+      # when and where are what people narrow events by: shown above "Filters"
+      # Happening moves into "Filters" where the sidebar's calendar (`WidgetEventsCalendarLive`) picks days; the tile and map views have no calendar, so they keep the row
       top_sections: if(calendar?, do: [:nearby], else: [:happening, :nearby])
     ]
   end
