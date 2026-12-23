@@ -1136,7 +1136,8 @@ defmodule Bonfire.Gatherings.Web.EventsPageTest do
       conn
       |> visit("/events")
       |> wait_async()
-      |> assert_has("[data-role=feed_order_option][phx-value-feed_order=starts_at][aria-pressed=true]",
+      |> assert_has(
+        "[data-role=feed_order_option][phx-value-feed_order=starts_at][aria-pressed=true]",
         text: "Soonest first"
       )
       |> assert_has("[data-role=events_day]")
