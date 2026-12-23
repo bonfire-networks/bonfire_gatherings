@@ -293,11 +293,11 @@ defmodule Bonfire.Gatherings.Web.EventsLive do
   @doc "The CSS class of the topic's swatch, nil without one."
   def chip_swatch_class(category), do: Bonfire.Common.Swatches.class(chip_colour(category))
 
-  @doc "Keep the existing Discover and My events calendar links, narrowed by category and label. Following has no calendar feed of its own."
+  @doc "Subscribe to Discover or My events, narrowed by category and label. Following has no calendar feed of its own."
   def subscribe_feed(:following, _, _), do: nil
 
   def subscribe_feed(feed_name, category_ref, label_ref) do
-    {if(event_feed(feed_name) == :my_events, do: :my, else: :events),
+    {if(event_feed(feed_name) == :my_events, do: :my_events, else: :events),
      Enums.maybe_put(%{}, "category", category_ref) |> Enums.maybe_put("tag", label_ref)}
   end
 

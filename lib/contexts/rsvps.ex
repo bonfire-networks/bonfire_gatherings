@@ -608,6 +608,8 @@ defmodule Bonfire.Gatherings.RSVPs do
                )
              )
            end) do
+      reset_my_event_categories(user)
+
       # sent once the answer is stored, and only for an event hosted elsewhere
       if send?, do: send_answer(user, event, inserted, answer, previous)
 
@@ -626,12 +628,17 @@ defmodule Bonfire.Gatherings.RSVPs do
     with false <- Events.ended?(event),
          %{table_id: table_id} <- answers_query(user, event) |> repo().one(),
          {:ok, _} <- repo().transact_with(fn -> {:ok, delete_answer(user, event)} end) do
+      reset_my_event_categories(user)
       {:ok, answer_of(table_id)}
     else
       true -> {:error, :event_ended}
       nil -> {:ok, nil}
       error -> error
     end
+  end
+
+  defp reset_my_event_categories(user) do
+    Enum.each([:upcoming, :past], &Events.category_facets_my(user, &1, cache: :reset))
   end
 
   # the edge and the activity both go (the activity has the edge's id), so the organiser keeps only the notification of the latest answer. The activity of an invitation is by the inviter, who may have sent others to the same event, so it is found by its id and not by its subject

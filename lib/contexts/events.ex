@@ -5,11 +5,10 @@ defmodule Bonfire.Gatherings.Events do
   import Bonfire.Boundaries.Queries
 
   alias Bonfire.Data.Edges.Edge
-  alias Bonfire.Data.Identity.Character
-  alias Bonfire.Data.Social.Follow
   alias Bonfire.Gatherings.Event
   alias Bonfire.Gatherings.RSVP.{Going, Interested}
   alias Bonfire.Social.FeedLoader
+  alias Bonfire.Social.Graph.Follows
   alias Bonfire.Social.Objects
 
   @behaviour Bonfire.Common.QueryModule
@@ -192,22 +191,51 @@ defmodule Bonfire.Gatherings.Events do
     %{page | edges: activities_to_events(edges)}
   end
 
-  # Apply the same scope before pagination, boundary checks and counting calendar dots or chips.
-  # The social :my feed also includes followed outboxes and misses RSVPs to other hosts.
-  defp event_feed(scope, filters, opts) when scope in [:my_events, :following] do
-    base_query = fn opts ->
-      Bonfire.Social.FeedActivities.base_query(opts)
-      |> where_viewer(scope, current_user_id(opts))
-    end
+  # Use the same scope for pagination, category counts and calendar dots.
+  defp event_feed(:custom, filters, opts), do: FeedLoader.feed(:explore, filters, opts)
 
-    FeedLoader.feed(:custom, filters, Keyword.put(opts, :base_query_fun, base_query))
+  defp event_feed(:following, filters, opts) do
+    with %{} = user <- current_user(opts),
+         [_ | _] = outboxes <- followed_outboxes(user) do
+      FeedLoader.feed(:custom, Map.put(filters, :feed_ids, outboxes), opts)
+    else
+      _ -> empty_feed(filters, opts)
+    end
+  end
+
+  defp event_feed(:my_events, filters, opts) do
+    if current_user(opts),
+      do: FeedLoader.feed(:my_events, filters, opts),
+      else: empty_feed(filters, opts)
   end
 
   defp event_feed(feed_name, filters, opts), do: FeedLoader.feed(feed_name, filters, opts)
 
-  defp where_viewer(query, _, nil), do: where(query, false)
+  # The social :my feed also includes notifications and the viewer's own outbox.
+  defp followed_outboxes(user) do
+    with follows when not is_nil(follows) <- maybe_module(Follows) do
+      follows.all_followed_outboxes(user,
+        include_followed_categories:
+          Bonfire.Common.Settings.get(
+            [Bonfire.Social.Feeds, :include, :followed_categories],
+            true,
+            current_user: user
+          ),
+        skip_boundary_check: true
+      )
+    end
+  end
 
-  defp where_viewer(query, :my_events, user_id) do
+  # An empty feed_ids filter means unrestricted. Keep a query for counts and dots too.
+  defp empty_feed(filters, opts) do
+    empty = fn opts -> where(Bonfire.Social.FeedActivities.base_query(opts), false) end
+    FeedLoader.feed(:custom, filters, Keyword.put(opts, :base_query_fun, empty))
+  end
+
+  @doc false
+  def my_events_query(opts) do
+    query = Bonfire.Social.FeedActivities.base_query(opts)
+    user_id = current_user_id(opts)
     answers = [Going.__pointers__(:table_id), Interested.__pointers__(:table_id)]
 
     attending =
@@ -222,20 +250,6 @@ defmodule Bonfire.Gatherings.Events do
       [activity: a],
       a.id == a.object_id and (a.subject_id == ^user_id or a.object_id in subquery(attending))
     )
-  end
-
-  defp where_viewer(query, :following, user_id) do
-    # A group can publish events by other organisers. Only accepted follows have a Follow row.
-    outboxes =
-      from(f in Follow,
-        join: edge in assoc(f, :edge),
-        join: character in Character,
-        on: character.id == edge.object_id,
-        where: edge.subject_id == ^user_id,
-        select: character.outbox_id
-      )
-
-    where(query, [main_object: publication], publication.feed_id in subquery(outboxes))
   end
 
   # the feed's objects are pointers to the events, and an event is a virtual with no columns of its own (just its id), so each is made from its pointer's id, in the feed's order; the mixins load by that id (the feed has already left out deleted ones and checked the viewer's boundaries)
@@ -416,17 +430,23 @@ defmodule Bonfire.Gatherings.Events do
   @doc """
   As `category_facets/2`, but counted and cached per user and feed (`:my_events` by default, or `feed_name: :following`).
 
-  One counting query per user and feed per expiry: the feed's query gives the ids of the events, which are grouped by category in the database.
+  One counting query per user and feed scope per expiry: the feed's query gives the ids of the events, which are grouped by category in the database.
   """
   def category_facets_my(user, time \\ :upcoming, opts \\ []) do
     feed_name = opts[:feed_name] || :my_events
+
+    # Following can change when the viewer toggles followed categories, even without a new follow.
+    scope =
+      if feed_name == :following and not is_nil(user),
+        do: "following:#{:erlang.phash2(followed_outboxes(user))}",
+        else: feed_name
 
     Bonfire.Common.Cache.maybe_apply_cached(
       &category_facets_my_without_cache/4,
       [user, time, opts[:limit] || 20, feed_name],
       Keyword.merge(
         [
-          cache_key: "Bonfire.Gatherings.Events.category_facets:#{feed_name}:#{id(user)}:#{time}",
+          cache_key: "Bonfire.Gatherings.Events.category_facets:#{scope}:#{id(user)}:#{time}",
           expire: category_facets_expire(time)
         ],
         Keyword.take(opts, [:cache])
