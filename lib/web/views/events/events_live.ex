@@ -2,7 +2,7 @@ defmodule Bonfire.Gatherings.Web.EventsLive do
   @moduledoc """
   The `/events` page: upcoming events (not yet ended, earliest start first, `Bonfire.Gatherings.Events.list_upcoming/1`), shown with their cards (`Bonfire.Gatherings.Web.Preview.EventLive`), a page at a time. `/events/category/:category_ref` lists those tagged with a topic.
 
-  It replaces `Bonfire.UI.Social.EventsLive`, which listed APActivity events through the `:events` feed.
+  Signed-in viewers can browse the outboxes they follow at `/events/following`. The `/events/my` list is limited to events they organise or have marked Going or Interested. The calendar subscription still uses the original social feed.
   """
   use Bonfire.UI.Common.Web, :surface_live_view
 
@@ -46,7 +46,7 @@ defmodule Bonfire.Gatherings.Web.EventsLive do
        # page_title: l("Upcoming events"),
        # as on the old `/events` page, with its sidebar widget
        page_title: l("Events"),
-       sidebar_widgets: sidebar_widgets(:upcoming, false, %{}),
+       sidebar_widgets: sidebar_widgets(:upcoming, :custom, %{}),
        page_header_icon: "ph:calendar-blank-fill",
        page_header_aside: [{Bonfire.Gatherings.Web.NewEventButtonLive, []}],
        no_index: true,
@@ -69,8 +69,7 @@ defmodule Bonfire.Gatherings.Web.EventsLive do
        # tiles take the width of the right sidebar
        without_secondary_widgets: tiles?(preview),
        time: :upcoming,
-       # the events of the people I follow and my own (`/events/my`), not all known events
-       my: false,
+       event_feed: event_feed(socket.assigns.live_action),
        # what the viewer applied in the feed filter editor (Happening, Posted, sort order, Nearby), on top of the list's own defaults (`editor_filters/2`)
        filters: default_filters(socket),
        filters_open: false,
@@ -83,21 +82,24 @@ defmodule Bonfire.Gatherings.Web.EventsLive do
      )}
   end
 
-  # the controls that cannot change a list of events: replies (the events are not replies to anything listed), group activities, and the rows for the types of object, activity and media (everything listed is an event). Boosts stay, as events are shared by boosting them
+  # the controls that cannot change a list of events: replies (the events are not replies to anything listed), group activities, and the rows for the types of object, activity and media (everything listed is an event).
   @hidden_filters [:replies, :group_activity, :object_types, :activity_types, :media_types]
 
   @doc "The props of the customize-feed widget (`Bonfire.UI.Social.WidgetCustomizeFeedLive`), as the sidebar and the inline panel of the tile and map views both render it: the list's own order and what the viewer applied, with no `event_target`, so the page itself receives what it sends. `calendar?` when the calendar is above it (the sidebar), which takes the Happening row's place."
-  def customize_props(time, my?, filters, map? \\ false, calendar? \\ false) do
+  def customize_props(time, feed_name, filters, map? \\ false, calendar? \\ false) do
+    feed_name = event_feed(feed_name)
+    hidden = if feed_name == :my_events, do: [:boosts | @hidden_filters], else: @hidden_filters
+
     [
       id: "events_feed_preferences",
-      feed_name: if(my?, do: :my, else: :events),
+      feed_name: if(feed_name == :custom, do: :events, else: feed_name),
       feed_filters: editor_filters(time, filters, map?),
       # what "More filters" counts changes from: the list's own filters with nothing applied (Nearby, the only default the page adds, is above it)
       default_filters: editor_filters(time, %{}, map?),
       # a saved feed would not keep the page's own query
       can_save: false,
       # the markers of a map have no order, so no sort row there
-      hide_filters: if(map?, do: [:sort_by | @hidden_filters], else: @hidden_filters),
+      hide_filters: if(map?, do: [:sort_by | hidden], else: hidden),
       # when and where are what people narrow events by: shown above "More filters"
       # Happening moves into "More filters" where the sidebar's calendar (`WidgetEventsCalendarLive`) picks days; the tile and map views have no calendar, so they keep the row
       top_sections: if(calendar?, do: [:nearby], else: [:happening, :nearby])
@@ -105,20 +107,24 @@ defmodule Bonfire.Gatherings.Web.EventsLive do
   end
 
   @doc "The sidebar's widgets: the month calendar, the customize-feed widget, and the topics. `tags` are the category or label groups the list is narrowed to, for the calendar's dots; `{category_ref, label_ref}` those of the page, for the calendar's \"Subscribe\" link (`subscribe_feed/3`)."
-  def sidebar_widgets(time, my?, filters, tags \\ nil, {category_ref, label_ref} \\ {nil, nil}) do
-    {feed_name, params} = subscribe_feed(my?, category_ref, label_ref)
-
+  def sidebar_widgets(
+        time,
+        feed_name,
+        filters,
+        tags \\ nil,
+        {category_ref, label_ref} \\ {nil, nil}
+      ) do
     widgets = [
       {Bonfire.Gatherings.Web.WidgetEventsCalendarLive,
        [
          id: "events_calendar",
          filters: filters,
          tags: tags,
-         feed_name: if(my?, do: :my, else: :custom),
-         subscribe_feed: {feed_name, params}
+         feed_name: event_feed(feed_name),
+         subscribe_feed: subscribe_feed(feed_name, category_ref, label_ref)
        ]},
       {Bonfire.UI.Social.WidgetCustomizeFeedLive,
-       customize_props(time, my?, filters, false, true)},
+       customize_props(time, feed_name, filters, false, true)},
       {Bonfire.Tag.Web.WidgetTagsLive, []}
     ]
 
@@ -126,10 +132,23 @@ defmodule Bonfire.Gatherings.Web.EventsLive do
   end
 
   @doc "Whether the page is the map view."
-  def map_view?(live_action), do: live_action in [:map, :my_map]
+  def map_view?(live_action), do: live_action in [:map, :following_map, :my_map]
 
-  @doc "Whether the page is of My events (the events of the people I follow and my own)."
+  @doc "Whether the page shows events the viewer organises or has marked Going or Interested."
   def my_view?(live_action), do: live_action in [:my, :my_past, :my_map]
+
+  defp event_feed(action) when action in [:following, :following_past, :following_map],
+    do: :following
+
+  # The public filter and widget helpers previously took a boolean for My events.
+  defp event_feed(action),
+    do: if(action in [:my_events, true] or my_view?(action), do: :my_events, else: :custom)
+
+  @doc "The tabs available to the viewer. Guests only have Discover."
+  def tabs(nil), do: [{:custom, l("Discover")}]
+
+  def tabs(_user_id),
+    do: tabs(nil) ++ [{:following, l("Following")}, {:my_events, l("My events")}]
 
   @doc "Whether the filters show on the page itself, as there is no sidebar to hold them: the tile and map views."
   def inline_filters?(live_action, preview), do: map_view?(live_action) or tiles?(preview)
@@ -139,7 +158,7 @@ defmodule Bonfire.Gatherings.Web.EventsLive do
     do: search_available == true and time == :upcoming and not map_view?(live_action)
 
   @doc "The list a live action shows: `:past` on `/…/past`, else `:upcoming`."
-  def time_of(live_action) when live_action in [:past, :my_past], do: :past
+  def time_of(live_action) when live_action in [:past, :following_past, :my_past], do: :past
   def time_of(_live_action), do: :upcoming
 
   @doc "The page's buttons in the header: the search icon where the search form is (`search_box?/3`), open when there is a `search`, then New event."
@@ -173,6 +192,11 @@ defmodule Bonfire.Gatherings.Web.EventsLive do
 
   # by a category (with its subtopics' events, as a group's feed has its topics'), a label, or both (events in both)
   def handle_params(params, _uri, socket) do
+    action = socket.assigns.live_action
+    feed_name = event_feed(action)
+
+    if feed_name != :custom and is_nil(current_user(socket)), do: raise(Bonfire.Fail, :not_found)
+
     %{category: category, tag: label, tags: tag_groups} =
       case Events.tag_groups(params["category_ref"], params["label_ref"],
              current_user: current_user(socket)
@@ -183,9 +207,7 @@ defmodule Bonfire.Gatherings.Web.EventsLive do
 
     # searched only on the upcoming list, with an index
     search =
-      if(
-        socket.assigns.search_available and
-          socket.assigns.live_action not in [:past, :my_past, :map, :my_map],
+      if(search_box?(socket.assigns.search_available, time_of(action), action),
         do: blank_to_nil(params["search"])
       )
 
@@ -205,13 +227,14 @@ defmodule Bonfire.Gatherings.Web.EventsLive do
          header_aside(socket.assigns.search_available, socket.assigns.live_action, search)
      )
      |> show(
+       feed_name,
        if(tag_groups != [], do: tag_groups),
        filter_path(
          params["category_ref"],
          params["label_ref"],
          :upcoming,
-         my_view?(socket.assigns.live_action),
-         map_view?(socket.assigns.live_action)
+         feed_name,
+         map_view?(action)
        )
      )}
   end
@@ -270,9 +293,11 @@ defmodule Bonfire.Gatherings.Web.EventsLive do
   @doc "The CSS class of the topic's swatch, nil without one."
   def chip_swatch_class(category), do: Bonfire.Common.Swatches.class(chip_colour(category))
 
-  @doc "The feed the page's \"Subscribe in calendar\" is for, as `{feed_name, params}` of `Bonfire.UI.Social.FeedController.feed_path/4`: the events feed (`:my` on My events), with the page's `category` and `tag` (a label) as its params when it has them, which the feed narrows by as the page does (`tag_groups/3`). Limitation: a time (upcoming or past) and the filters the viewer applied are not part of it, as a calendar feed holds upcoming and recent events whatever the page shows."
-  def subscribe_feed(my?, category_ref, label_ref) do
-    {if(my?, do: :my, else: :events),
+  @doc "Keep the existing Discover and My events calendar links, narrowed by category and label. Following has no calendar feed of its own."
+  def subscribe_feed(:following, _, _), do: nil
+
+  def subscribe_feed(feed_name, category_ref, label_ref) do
+    {if(event_feed(feed_name) == :my_events, do: :my, else: :events),
      Enums.maybe_put(%{}, "category", category_ref) |> Enums.maybe_put("tag", label_ref)}
   end
 
@@ -288,11 +313,17 @@ defmodule Bonfire.Gatherings.Web.EventsLive do
          do: Bonfire.Common.URIs.based_url(path)
   end
 
-  @doc "The path of a filtered list: by a category, a label, or both, upcoming or past, of all events or (`my?`) of the viewer's."
-  def filter_path(category_ref, label_ref, time, my? \\ false, map? \\ false) do
+  @doc "The path of a tab, keeping the category, label and time or map view."
+  def filter_path(category_ref, label_ref, time, feed_name \\ :custom, map? \\ false) do
+    path =
+      case event_feed(feed_name) do
+        :custom -> "/events"
+        :following -> "/events/following"
+        :my_events -> "/events/my"
+      end
+
     # the map shows the upcoming events only
-    "/events" <>
-      if(my?, do: "/my", else: "") <>
+    path <>
       if(category_ref, do: "/category/#{category_ref}", else: "") <>
       if(label_ref, do: "/label/#{label_ref}", else: "") <>
       if(map? and time != :past, do: "/map", else: time_suffix(time))
@@ -386,8 +417,13 @@ defmodule Bonfire.Gatherings.Web.EventsLive do
   def layout_form(preview, live_action \\ nil),
     do: Phoenix.Component.to_form(%{"layout" => layout_value(preview, live_action)})
 
-  defp layout_value(_preview, action) when action in [:map, :my_map], do: "map"
-  defp layout_value(preview, _), do: if(tiles?(preview), do: "tile", else: "list")
+  defp layout_value(preview, action) do
+    cond do
+      map_view?(action) -> "map"
+      tiles?(preview) -> "tile"
+      true -> "list"
+    end
+  end
 
   @doc "The filters the editor starts from: the list's own order (by start date, earliest first for upcoming, latest first for past) and that it is of events, then what the viewer applied."
   def editor_filters(time, filters, map? \\ false) do
@@ -459,8 +495,9 @@ defmodule Bonfire.Gatherings.Web.EventsLive do
            socket.assigns.category_ref,
            socket.assigns.label_ref,
            :upcoming,
-           socket.assigns.my
-         ) <> "/map"
+           socket.assigns.event_feed,
+           true
+         )
      )}
   end
 
@@ -485,7 +522,7 @@ defmodule Bonfire.Gatherings.Web.EventsLive do
                socket.assigns.category_ref,
                socket.assigns.label_ref,
                :upcoming,
-               socket.assigns.my
+               socket.assigns.event_feed
              )
          )},
       else: {:noreply, socket}
@@ -570,9 +607,9 @@ defmodule Bonfire.Gatherings.Web.EventsLive do
       else: {:noreply, socket}
   end
 
-  # what Discover starts with: the Nearby filter of the "Events near me" setting (nothing on My events, or with no saved location)
-  defp default_filters(socket, my? \\ nil) do
-    with false <- if(is_nil(my?), do: my_view?(socket.assigns.live_action), else: my?),
+  # Only Discover starts with the Nearby filter from the "Events near me" setting.
+  defp default_filters(socket, feed_name \\ nil) do
+    with :custom <- feed_name || event_feed(socket.assigns.live_action),
          user when not is_nil(user) <- current_user(socket),
          %{} = nearby <- NearbyDefault.filter(socket) do
       %{nearby: nearby}
@@ -581,12 +618,12 @@ defmodule Bonfire.Gatherings.Web.EventsLive do
     end
   end
 
-  # a radius picked on Discover (Anywhere too) is the next visit's start, as the user's own setting: one write per change, and none on My events, which ignores the setting. Only the radius is kept, not the point (a typed place is for this search only)
+  # Remember only the radius picked on Discover. A typed place is for this search only.
   defp remember_nearby(socket, filters) do
     user = current_user(socket)
     new_km = e(filters, :nearby, :km, nil)
 
-    if (user && not socket.assigns.my) and
+    if not is_nil(user) and socket.assigns.event_feed == :custom and
          new_km != e(socket.assigns.filters, :nearby, :km, nil),
        do: NearbyDefault.remember(user, e(filters, :nearby, nil))
 
@@ -601,7 +638,7 @@ defmodule Bonfire.Gatherings.Web.EventsLive do
       sidebar_widgets:
         sidebar_widgets(
           socket.assigns.time,
-          socket.assigns.my,
+          socket.assigns.event_feed,
           filters,
           socket.assigns.tags,
           {socket.assigns.category_ref, socket.assigns.label_ref}
@@ -610,28 +647,26 @@ defmodule Bonfire.Gatherings.Web.EventsLive do
     |> load(socket.assigns.tags)
   end
 
-  # `/…/past` (the `:past` and `:my_past` live actions) lists the events that have ended; the upcoming list of all events, when it has none, goes there instead (My events stays, and says it has none)
-  defp show(socket, tags, base_path) do
+  defp show(socket, feed_name, tags, base_path) do
     time = time_of(socket.assigns.live_action)
-    my? = my_view?(socket.assigns.live_action)
 
-    # moving between Discover and My events with the filters untouched swaps the starting filters (My events ignores the nearby default)
+    # Swap the starting filters between tabs only when the viewer left them untouched.
     filters =
-      if my? != socket.assigns.my and
-           socket.assigns.filters == default_filters(socket, socket.assigns.my),
-         do: default_filters(socket, my?),
+      if feed_name != socket.assigns.event_feed and
+           socket.assigns.filters == default_filters(socket, socket.assigns.event_feed),
+         do: default_filters(socket, feed_name),
          else: socket.assigns.filters
 
     socket =
       assign(socket,
         filters: filters,
         time: time,
-        my: my?,
+        event_feed: feed_name,
         base_path: base_path,
         sidebar_widgets:
           sidebar_widgets(
             time,
-            my?,
+            feed_name,
             filters,
             tags,
             {socket.assigns.category_ref, socket.assigns.label_ref}
@@ -641,7 +676,7 @@ defmodule Bonfire.Gatherings.Web.EventsLive do
       |> load_chips()
 
     # (the map shows what it has, and an empty map, rather than going to past events; a search with no match says so, rather than going to past events)
-    if time == :upcoming and not my? and socket.assigns.events == [] and
+    if time == :upcoming and feed_name == :custom and socket.assigns.events == [] and
          not map_view?(socket.assigns.live_action) and
          is_nil(socket.assigns.search),
        do:
@@ -660,14 +695,13 @@ defmodule Bonfire.Gatherings.Web.EventsLive do
   defp load_chips(socket) do
     current_user = current_user(socket)
     time = socket.assigns.time
-    my? = socket.assigns[:my] == true
+    feed_name = socket.assigns.event_feed
 
     assign_async(socket, :category_chips, fn ->
-      # My events counts the categories of the viewer's own list, Discover those of every event
       facets =
-        if my? and current_user,
-          do: Events.category_facets_my(current_user, time),
-          else: Events.category_facets(time)
+        if feed_name == :custom,
+          do: Events.category_facets(time),
+          else: Events.category_facets_my(current_user, time, feed_name: feed_name)
 
       chips =
         case facets do
@@ -737,7 +771,7 @@ defmodule Bonfire.Gatherings.Web.EventsLive do
         filters,
         opts
         |> Keyword.delete(:tags)
-        |> Keyword.put(:feed_name, if(socket.assigns.my, do: :my, else: :custom))
+        |> Keyword.put(:feed_name, socket.assigns.event_feed)
       )
 
     # what the cards show, loaded once for the page
@@ -751,10 +785,16 @@ defmodule Bonfire.Gatherings.Web.EventsLive do
           [peered: []]
       )
 
+    # A post and a boost can fall on different pages of Following.
+    events =
+      if after_cursor,
+        do: Enum.uniq_by(socket.assigns.events ++ events, & &1.id),
+        else: events
+
     socket =
       assign(socket,
         tags: tags,
-        events: if(after_cursor, do: socket.assigns.events ++ events, else: events),
+        events: events,
         page_info: page_info
       )
 

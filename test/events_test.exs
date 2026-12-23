@@ -6,6 +6,7 @@ defmodule Bonfire.Gatherings.EventsTest do
   alias Bonfire.Common.Repo
   alias Bonfire.Gatherings.Event
   alias Bonfire.Gatherings.Events
+  alias Bonfire.Gatherings.RSVPs
 
   @begin ~U[2030-06-01 18:00:00.000000Z]
   @end_ ~U[2030-06-01 23:00:00.000000Z]
@@ -292,6 +293,47 @@ defmodule Bonfire.Gatherings.EventsTest do
     refute started_no_end.id in (object_ids.(feed_1) ++ object_ids.(feed_2))
   end
 
+  test "Following includes an event published in a followed group without following the organiser" do
+    host = fake_user!()
+    viewer = fake_user!()
+    group = Bonfire.Classify.Simulate.fake_group!(host)
+    assert {:ok, _} = Bonfire.Social.Graph.Follows.follow(viewer, group)
+
+    assert {:ok, event} =
+             Events.create(
+               current_user: host,
+               boundary: "public",
+               publish_in: group.id,
+               event_attrs: event_attrs()
+             )
+
+    create!(host)
+    opts = [current_user: viewer]
+
+    assert %{edges: [listed]} =
+             Events.list_by_feed(:upcoming, %{}, [feed_name: :following] ++ opts)
+
+    assert listed.id == event.id
+    assert %{edges: []} = Events.list_by_feed(:upcoming, %{}, [feed_name: :my_events] ++ opts)
+  end
+
+  test "Following respects event visibility and neither signed-in feed falls back to Discover for guests" do
+    host = fake_user!()
+    viewer = fake_user!()
+    assert {:ok, _} = Bonfire.Social.Graph.Follows.follow(viewer, host)
+    public = create!(host)
+    private = create!(host, event_attrs(), "mentions")
+
+    opts = [current_user: viewer, feed_name: :following]
+    assert %{edges: [event]} = Events.list_by_feed(:upcoming, %{}, opts)
+    assert event.id == public.id
+    assert %{edges: []} = Events.list_by_feed(:upcoming, %{}, [ids: [private.id]] ++ opts)
+
+    for feed <- [:following, :my_events] do
+      assert %{edges: []} = Events.list_by_feed(:upcoming, %{}, feed_name: feed)
+    end
+  end
+
   test "the feed list keeps to the given ids (a search's hits), and a search with no hits lists nothing" do
     user = fake_user!()
     one = create!(user)
@@ -436,6 +478,22 @@ defmodule Bonfire.Gatherings.EventsTest do
         ]
         |> Keyword.merge(extra)
       )
+    end
+
+    test "My events excludes invitations and pending requests until the viewer has a positive answer" do
+      host = fake_user!()
+      viewer = fake_user!()
+      assert {:ok, invited} = attendance_event(host)
+      assert {:ok, requested} = attendance_event(host, membership: "on_request")
+      assert {:ok, _} = RSVPs.invite(host, viewer, invited)
+      assert {:ok, :requested} = RSVPs.answer(viewer, requested, :going)
+
+      opts = [current_user: viewer, feed_name: :my_events]
+      assert %{edges: []} = Events.list_by_feed(:upcoming, %{}, opts)
+
+      assert {:ok, _} = RSVPs.answer(viewer, invited, :going)
+      assert %{edges: [event]} = Events.list_by_feed(:upcoming, %{}, opts)
+      assert event.id == invited.id
     end
 
     test "a membership that is refused leaves no event behind" do

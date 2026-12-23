@@ -7,6 +7,7 @@ defmodule Bonfire.Gatherings.Web.EventsPageTest do
   import Bonfire.Classify.Simulate
 
   alias Bonfire.Gatherings.Events
+  alias Bonfire.Gatherings.RSVPs
 
   setup do
     account = fake_account!()
@@ -1193,7 +1194,7 @@ defmodule Bonfire.Gatherings.Web.EventsPageTest do
     end
   end
 
-  describe "my events" do
+  describe "signed-in event feeds" do
     defp other_user!, do: fake_user!(fake_account!())
 
     defp follow!(me, other), do: {:ok, _} = Bonfire.Social.Graph.Follows.follow(me, other)
@@ -1213,27 +1214,28 @@ defmodule Bonfire.Gatherings.Web.EventsPageTest do
       |> Enum.map(&(&1 |> Floki.text() |> String.trim()))
     end
 
-    test "the top tabs are Discover and My events, and the time menu Upcoming and Past; guests get no My events, and are sent to sign in from its page",
+    test "signed-in tabs keep the time menu and require sign-in",
          %{conn: conn, me: me} do
       # an upcoming event, so Discover stays on its upcoming list
       event!(me, "Harvest Supper", hours(48), nil)
 
       {:ok, _view, html} = Phoenix.LiveViewTest.live(conn, "/events")
-      assert tab_labels(html, "events_tabs") == ["Discover", "My events"]
+      assert tab_labels(html, "events_tabs") == ["Discover", "Following", "My events"]
       assert time_labels(html) == ["Upcoming", "Past"]
 
       {:ok, _view, html} = Phoenix.LiveViewTest.live(conn, "/events/my/past")
-      assert tab_labels(html, "events_tabs") == ["Discover", "My events"]
+      assert tab_labels(html, "events_tabs") == ["Discover", "Following", "My events"]
 
       {:ok, _view, html} = Phoenix.LiveViewTest.live(conn(), "/events")
       assert tab_labels(html, "events_tabs") == ["Discover"]
       assert time_labels(html) == ["Upcoming", "Past"]
 
-      guest_status = conn() |> Phoenix.ConnTest.get("/events/my") |> Map.fetch!(:status)
-      assert guest_status in [301, 302]
+      for path <- ["/events/my", "/events/following"] do
+        assert Phoenix.ConnTest.get(conn(), path).status in [301, 302]
+      end
     end
 
-    test "on the map, the tabs keep the map (Discover and My events), and the map has no time menu",
+    test "all three tabs keep the map and hide the time menu",
          %{conn: conn, me: me} do
       Process.put([:bonfire, :js_config, :mapbox_api_key], "test-key")
       event!(me, "Harvest Supper", hours(48), nil)
@@ -1243,6 +1245,8 @@ defmodule Bonfire.Gatherings.Web.EventsPageTest do
 
       conn
       |> visit("/events/map")
+      |> click_link("[data-role=events_tabs] a", "Following")
+      |> assert_path("/events/following/map")
       |> click_link("[data-role=events_tabs] a", "My events")
       |> assert_path("/events/my/map")
       |> click_link("[data-role=events_tabs] a", "Discover")
@@ -1260,32 +1264,67 @@ defmodule Bonfire.Gatherings.Web.EventsPageTest do
       |> assert_has("[data-role=events_tabs] a[href='/events/my/map']")
     end
 
-    test "lists the upcoming events of people I follow and my own, not those of a stranger (which Discover lists)",
+    test "following a host alone does not put their event in My events", %{conn: conn, me: me} do
+      friend = other_user!()
+      follow!(me, friend)
+      event!(friend, "Friend Gathering", hours(24), nil)
+      event!(me, "My Own Gathering", hours(48), nil)
+
+      conn
+      |> visit("/events/my")
+      |> wait_async()
+      |> assert_has("[data-id=event_preview]", text: "My Own Gathering")
+      |> refute_has("[data-id=event_preview]", text: "Friend Gathering")
+    end
+
+    test "My events includes Going and Interested without following the host and drops withdrawn and declined answers",
+         %{conn: conn, me: me} do
+      host = other_user!()
+      gig = event!(host, "Club Gig", hours(24), nil)
+      fair = event!(host, "Book Fair", hours(48), nil)
+      assert {:ok, _} = RSVPs.answer(me, gig, :going)
+      assert {:ok, _} = RSVPs.answer(me, fair, :interested)
+
+      conn
+      |> visit("/events/my")
+      |> wait_async()
+      |> assert_has("[data-id=event_preview]", text: "Club Gig")
+      |> assert_has("[data-id=event_preview]", text: "Book Fair")
+
+      assert {:ok, _} = RSVPs.remove(me, gig)
+      assert {:ok, _} = RSVPs.answer(me, fair, :not_going)
+
+      conn
+      |> visit("/events/my")
+      |> wait_async()
+      |> assert_has("[data-id=events_empty]")
+      |> refute_has("[data-id=event_preview]")
+    end
+
+    test "Following lists events from followed hosts, while Discover includes everyone",
          %{conn: conn, me: me} do
       friend = other_user!()
       stranger = other_user!()
       follow!(me, friend)
 
-      event!(friend, "Friend Gathering", hours(24), nil)
-      event!(me, "My Own Gathering", hours(48), nil)
+      event!(me, "My Own Gathering", hours(24), nil)
       event!(stranger, "Stranger Gathering", hours(30), nil)
+      event!(friend, "Friend Gathering", hours(48), nil)
 
-      # control: discover lists all three
       conn
       |> visit("/events")
       |> assert_has("[data-id=event_preview]", text: "Stranger Gathering")
-      |> assert_has("[data-id=event_preview]", text: "Friend Gathering")
-
-      conn
-      |> visit("/events/my")
-      |> wait_async()
-      |> assert_has("[data-id=event_preview]", text: "Friend Gathering")
       |> assert_has("[data-id=event_preview]", text: "My Own Gathering")
+      |> click_link("[data-role=events_tabs] a", "Following")
+      |> wait_async()
+      |> assert_path("/events/following")
+      |> assert_has("[data-id=event_preview]", text: "Friend Gathering")
+      |> refute_has("[data-id=event_preview]", text: "My Own Gathering")
       |> refute_has("[data-id=event_preview]", text: "Stranger Gathering")
       |> assert_has("[data-role=events_day]")
     end
 
-    test "the category chips on My events are those of my own list: a stranger's category is a chip on Discover only, a followed person's on both",
+    test "the category chips are cached separately for each tab",
          %{conn: conn, me: me} do
       friend = other_user!()
       stranger = other_user!()
@@ -1294,7 +1333,8 @@ defmodule Bonfire.Gatherings.Web.EventsPageTest do
       strangers_topic = fake_category!(stranger, nil, %{type: :topic, name: "Strangerjazz"})
       friends_topic = fake_category!(friend, nil, %{type: :topic, name: "Friendpottery"})
 
-      event!(stranger, "Stranger Gig", hours(30), nil, %{tags: [strangers_topic]})
+      gig = event!(stranger, "Stranger Gig", hours(30), nil, %{tags: [strangers_topic]})
+      assert {:ok, _} = RSVPs.answer(me, gig, :interested)
       event!(friend, "Friend Class", hours(24), nil, %{tags: [friends_topic]})
 
       # the chips are cached, so not from an earlier test's events
@@ -1311,11 +1351,15 @@ defmodule Bonfire.Gatherings.Web.EventsPageTest do
       conn
       |> visit("/events/my")
       |> wait_async()
+      |> assert_has("[data-id=events_categories] a", text: "Strangerjazz")
+      |> refute_has("[data-id=events_categories] a", text: "Friendpottery")
+      |> click_link("[data-role=events_tabs] a", "Following")
+      |> wait_async()
       |> assert_has("[data-id=events_categories] a", text: "Friendpottery")
       |> refute_has("[data-id=events_categories] a", text: "Strangerjazz")
     end
 
-    test "/events/my/past lists my past events and those of people I follow, not upcoming ones or a stranger's",
+    test "past events stay in the right tab",
          %{conn: conn, me: me} do
       friend = other_user!()
       stranger = other_user!()
@@ -1333,10 +1377,15 @@ defmodule Bonfire.Gatherings.Web.EventsPageTest do
       conn
       |> visit("/events/my/past")
       |> wait_async()
-      |> assert_has("[data-id=event_preview]", text: "Friend Old Fair")
+      |> refute_has("[data-id=event_preview]", text: "Friend Old Fair")
       |> assert_has("[data-id=event_preview]", text: "My Old Fair")
       |> refute_has("[data-id=event_preview]", text: "Stranger Old Fair")
       |> refute_has("[data-id=event_preview]", text: "My Next Fair")
+      |> click_link("[data-role=events_tabs] a", "Following")
+      |> wait_async()
+      |> assert_path("/events/following/past")
+      |> assert_has("[data-id=event_preview]", text: "Friend Old Fair")
+      |> refute_has("[data-id=event_preview]", text: "My Old Fair")
     end
 
     test "with no upcoming events, My events says so and stays, where Discover goes to the past ones",
@@ -1360,11 +1409,15 @@ defmodule Bonfire.Gatherings.Web.EventsPageTest do
       friend = other_user!()
       follow!(me, friend)
 
-      event!(friend, "Third Thing", hours(72), nil)
+      event!(friend, "Unrelated Thing", hours(12), nil)
+      third = event!(friend, "Third Thing", hours(72), nil)
       event!(me, "Fifth Thing", hours(120), nil)
-      event!(friend, "First Thing", hours(24), nil)
+      first = event!(friend, "First Thing", hours(24), nil)
       event!(me, "Fourth Thing", hours(96), nil)
-      event!(friend, "Second Thing", hours(48), nil)
+      second = event!(friend, "Second Thing", hours(48), nil)
+      assert {:ok, _} = RSVPs.answer(me, first, :going)
+      assert {:ok, _} = RSVPs.answer(me, second, :interested)
+      assert {:ok, _} = RSVPs.answer(me, third, :going)
 
       {:ok, view, html} = Phoenix.LiveViewTest.live(conn, "/events/my")
       assert [_, after_first] = String.split(html, "First Thing", parts: 2)
@@ -1400,9 +1453,12 @@ defmodule Bonfire.Gatherings.Web.EventsPageTest do
       friend = other_user!()
       follow!(me, friend)
 
-      event!(friend, "Near Barn", hours(24), nil, %{
-        place: %{name: "The Barn", lat: 50.45, long: -3.684}
-      })
+      near =
+        event!(friend, "Near Barn", hours(24), nil, %{
+          place: %{name: "The Barn", lat: 50.45, long: -3.684}
+        })
+
+      assert {:ok, _} = RSVPs.answer(me, near, :going)
 
       event!(me, "Far Moor", hours(48), nil, %{
         place: %{name: "The Moor", lat: 50.88, long: -3.684}
@@ -1436,7 +1492,7 @@ defmodule Bonfire.Gatherings.Web.EventsPageTest do
       {:ok, _} = Bonfire.Social.Boosts.boost(booster, event.id)
       {:ok, _} = Bonfire.Social.Boosts.boost(me, event.id)
 
-      {:ok, view, _html} = Phoenix.LiveViewTest.live(conn, "/events/my")
+      {:ok, view, _html} = Phoenix.LiveViewTest.live(conn, "/events/following")
       html = Phoenix.LiveViewTest.render(view)
 
       assert html |> Floki.parse_document!() |> Floki.find("[data-id=event_preview]") |> length() ==
@@ -1454,7 +1510,7 @@ defmodule Bonfire.Gatherings.Web.EventsPageTest do
       {:ok, _} = Bonfire.Social.Boosts.boost(friend, event.id)
 
       conn
-      |> visit("/events/my")
+      |> visit("/events/following")
       |> wait_async()
       |> assert_has("[data-id=event_preview]", text: "Shared Gathering")
       |> assert_has("[data-id=event_preview]", text: "Friend Own Gathering")
@@ -1487,6 +1543,17 @@ defmodule Bonfire.Gatherings.Web.EventsPageTest do
       |> visit("/events/my/category/#{topic.character.username}")
       |> wait_async()
       |> assert_has("[data-id=event_preview]", text: "Jazz Night")
+      |> click_link("[data-role=events_tabs] a", "Following")
+      |> wait_async()
+      |> assert_path("/events/following/category/#{topic.character.username}")
+      |> click_link("a", "All categories and labels")
+      |> assert_path("/events/following")
+
+      conn
+      |> visit("/events/following/category/#{topic.character.username}/map")
+      |> wait_async()
+      |> click_link("a", "All categories and labels")
+      |> assert_path("/events/following/map")
     end
   end
 end

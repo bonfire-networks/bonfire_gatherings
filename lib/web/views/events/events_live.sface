@@ -1,22 +1,17 @@
 {!-- `!pt-0`: `.bonfire-wrapper` adds `p-card` unlayered, so a plain `pt-0` loses --}
 <section class="bonfire-wrapper page-panel flex flex-col gap-4 px-4 pb-4 !pt-0">
-  {!-- all known events, or (signed in) those of the people I follow and my own; each keeps the time (upcoming or past) and the category or label being viewed --}
+  {!-- Each tab keeps the current time, category, label and map view. --}
   {!-- on a phone the controls go to a line of their own above the tabs, so the tabs stay on the row's border --}
   <div class="-mx-4 px-4 border-b border-divider flex flex-wrap items-center justify-between gap-x-4">
     <div role="tablist" data-role="events_tabs" class="tabs tabs-border">
-      <LinkLive
-        to={filter_path(@category_ref, @label_ref, @time, false, map_view?(@live_action))}
-        replace
-        class={"tab", "tab-active": not @my}
-        opts={role: "tab", "aria-selected": to_string(not @my)}
-      >{l("Discover")}</LinkLive>
-      <LinkLive
-        :if={current_user_id(@__context__)}
-        to={filter_path(@category_ref, @label_ref, @time, true, map_view?(@live_action))}
-        replace
-        class={"tab", "tab-active": @my}
-        opts={role: "tab", "aria-selected": to_string(@my)}
-      >{l("My events")}</LinkLive>
+      {#for {feed_name, label} <- tabs(current_user_id(@__context__))}
+        <LinkLive
+          to={filter_path(@category_ref, @label_ref, @time, feed_name, map_view?(@live_action))}
+          replace
+          class={"tab", "tab-active": @event_feed == feed_name}
+          opts={role: "tab", "aria-selected": to_string(@event_feed == feed_name)}
+        >{label}</LinkLive>
+      {/for}
     </div>
     <div class="flex items-center gap-1 max-sm:order-first max-sm:w-full max-sm:justify-end max-sm:pt-2">
       {!-- upcoming or past; none on the map, which shows upcoming events only --}
@@ -73,10 +68,10 @@
   >
     <StatefulComponent
       module={maybe_component(Bonfire.UI.Social.WidgetCustomizeFeedLive, @__context__)}
-      {...customize_props(@time, @my, @filters, map_view?(@live_action))}
+      {...customize_props(@time, @event_feed, @filters, map_view?(@live_action))}
     />
     {!-- the tile and map views have no sidebar, so the calendar feed's button comes here too, under the filters --}
-    {#case subscribe_feed(@my, @category_ref, @label_ref)}
+    {#case subscribe_feed(@event_feed, @category_ref, @label_ref)}
       {#match {feed_name, params}}
         <StatefulComponent
           module={Bonfire.Gatherings.Web.WidgetEventsSubscribeLive}
@@ -85,6 +80,7 @@
           params={params}
           placement={:panel}
         />
+      {#match _}
     {/case}
   </div>
 
@@ -146,7 +142,7 @@
     >
       {!-- to the same list (upcoming or past) of each category --}
       <LinkLive
-        to={filter_path(nil, @label_ref, @time, @my, map_view?(@live_action))}
+        to={filter_path(nil, @label_ref, @time, @event_feed, map_view?(@live_action))}
         class={
           "shrink-0 inline-flex items-center gap-1.5 h-9 px-3.5 rounded-full text-sm font-medium transition-colors",
           "bg-fill text-base-content": is_nil(@selected_category_id),
@@ -188,7 +184,7 @@
             <ul class="dropdown-content menu bg-base-100 rounded-box z-10 w-52 p-2 shadow">
               {#for item <- [category | subtopics]}
                 <li>
-                  <LinkLive to={filter_path(chip_ref(item), @label_ref, @time, @my, map_view?(@live_action))}>
+                  <LinkLive to={filter_path(chip_ref(item), @label_ref, @time, @event_feed, map_view?(@live_action))}>
                     {e(item, :profile, :name, nil) || e(item, :character, :username, nil)}
                   </LinkLive>
                 </li>
@@ -197,7 +193,7 @@
           </details>
         {#else}
           <LinkLive
-            to={filter_path(chip_ref(category), @label_ref, @time, @my, map_view?(@live_action))}
+            to={filter_path(chip_ref(category), @label_ref, @time, @event_feed, map_view?(@live_action))}
             class={
               chip_swatch_class(category),
               "shrink-0 inline-flex items-center gap-1.5 h-9 px-3.5 rounded-full text-sm font-medium transition-colors",
@@ -223,7 +219,7 @@
   >
     {#for label <- label_chips(@category_chips.result)}
       <LinkLive
-        to={filter_path(@category_ref, chip_ref(label), @time, @my, map_view?(@live_action))}
+        to={filter_path(@category_ref, chip_ref(label), @time, @event_feed, map_view?(@live_action))}
         class={
           "badge badge-sm gap-1 transition-colors",
           "badge-primary": @selected_label_id == id(label),
@@ -241,6 +237,12 @@
       </LinkLive>
     {/for}
   </div>
+
+  <LinkLive
+    :if={@events == [] and (@category_ref || @label_ref)}
+    class="link text-sm"
+    to={filter_path(nil, nil, @time, @event_feed, map_view?(@live_action))}
+  >{l("All categories and labels")}</LinkLive>
 
   {!-- the map page: the listed events' places, each popup with its name, place and link --}
   {!-- (where maps are not set up, `MapLive` says so) --}
@@ -262,7 +264,16 @@
       <p class="font-medium text-base-content">
         {if @time == :past, do: l("No past events"), else: l("No upcoming events")}
       </p>
-      <p class="text-sm mt-1">{l("Events from people you follow and federated platforms like Mobilizon will appear here.")}</p>
+      <p class="text-sm mt-1">
+        {#case @event_feed}
+          {#match :my_events}
+            {l("Events you organise or mark as Going or Interested will appear here.")}
+          {#match :following}
+            {l("Events posted or shared by accounts you follow will appear here.")}
+          {#match :custom}
+            {l("Events from people you follow and federated platforms like Mobilizon will appear here.")}
+        {/case}
+      </p>
     </div>
   {#else}
     {!-- a heading per day (sticky, so the day stays in sight while scrolling through it), the cards under it showing only their times --}

@@ -4,7 +4,12 @@ defmodule Bonfire.Gatherings.Events do
   use Bonfire.Common.Repo
   import Bonfire.Boundaries.Queries
 
+  alias Bonfire.Data.Edges.Edge
+  alias Bonfire.Data.Identity.Character
+  alias Bonfire.Data.Social.Follow
   alias Bonfire.Gatherings.Event
+  alias Bonfire.Gatherings.RSVP.{Going, Interested}
+  alias Bonfire.Social.FeedLoader
   alias Bonfire.Social.Objects
 
   @behaviour Bonfire.Common.QueryModule
@@ -155,7 +160,7 @@ defmodule Bonfire.Gatherings.Events do
   @doc """
   Lists events through the feed loader (`Bonfire.Social.FeedLoader`), so the feed filters apply (`time_span`, `happening_from`, `happening_until`, `sort_by: :starts_at`, `nearby`, `tags`, `time_limit`, ...), a page at a time, as `%{edges: events, page_info: page_info}`: the events are the objects of the activities the feed returns.
 
-  `time` (`:upcoming` or `:past`) sets the defaults, which `filters` override: the side of now, and the order of the start dates (earliest first for upcoming, latest first for past). Options: those of the feed loader (`current_user`, `after`, ...), `feed_name` (`:custom` by default; `:my` for the events of the people the viewer follows and their own), and `ids` to keep to those events only (eg. a search's hits, `search/2`; none when the list is empty).
+  `time` (`:upcoming` or `:past`) sets the defaults, which `filters` override: the side of now, and the order of the start dates (earliest first for upcoming, latest first for past). Options: those of the feed loader (`current_user`, `after`, ...), `feed_name` (`:custom` for Discover by default, `:following` for events posted or boosted by accounts the viewer follows, `:my_events` for events they organise or answered Going or Interested), and `ids` to keep to those events only (eg. a search's hits, `search/2`; none when the list is empty).
   """
   def list_by_feed(time, filters \\ %{}, opts \\ []) when time in [:upcoming, :past] do
     opts = to_options(opts)
@@ -182,9 +187,55 @@ defmodule Bonfire.Gatherings.Events do
 
     {feed_name, opts} = Keyword.pop(opts, :feed_name, :custom)
 
-    %{edges: edges} = page = Bonfire.Social.FeedLoader.feed(feed_name, filters, opts)
+    %{edges: edges} = page = event_feed(feed_name, filters, opts)
 
     %{page | edges: activities_to_events(edges)}
+  end
+
+  # Apply the same scope before pagination, boundary checks and counting calendar dots or chips.
+  # The social :my feed also includes followed outboxes and misses RSVPs to other hosts.
+  defp event_feed(scope, filters, opts) when scope in [:my_events, :following] do
+    base_query = fn opts ->
+      Bonfire.Social.FeedActivities.base_query(opts)
+      |> where_viewer(scope, current_user_id(opts))
+    end
+
+    FeedLoader.feed(:custom, filters, Keyword.put(opts, :base_query_fun, base_query))
+  end
+
+  defp event_feed(feed_name, filters, opts), do: FeedLoader.feed(feed_name, filters, opts)
+
+  defp where_viewer(query, _, nil), do: where(query, false)
+
+  defp where_viewer(query, :my_events, user_id) do
+    answers = [Going.__pointers__(:table_id), Interested.__pointers__(:table_id)]
+
+    attending =
+      from(e in Edge,
+        where: e.subject_id == ^user_id and e.table_id in ^answers,
+        select: e.object_id
+      )
+
+    # A boost or invitation by the viewer does not make them the organiser.
+    where(
+      query,
+      [activity: a],
+      a.id == a.object_id and (a.subject_id == ^user_id or a.object_id in subquery(attending))
+    )
+  end
+
+  defp where_viewer(query, :following, user_id) do
+    # A group can publish events by other organisers. Only accepted follows have a Follow row.
+    outboxes =
+      from(f in Follow,
+        join: edge in assoc(f, :edge),
+        join: character in Character,
+        on: character.id == edge.object_id,
+        where: edge.subject_id == ^user_id,
+        select: character.outbox_id
+      )
+
+    where(query, [main_object: publication], publication.feed_id in subquery(outboxes))
   end
 
   # the feed's objects are pointers to the events, and an event is a virtual with no columns of its own (just its id), so each is made from its pointer's id, in the feed's order; the mixins load by that id (the feed has already left out deleted ones and checked the viewer's boundaries)
@@ -363,17 +414,19 @@ defmodule Bonfire.Gatherings.Events do
       )
 
   @doc """
-  As `category_facets/2`, but counted over the events of the user's `:my` feed (the people they follow and their own), and cached for that user, with the same expiry.
+  As `category_facets/2`, but counted and cached per user and feed (`:my_events` by default, or `feed_name: :following`).
 
-  One counting query per user per expiry, run when they open My events: the feed's query gives the ids of the events, which are grouped by category in the database.
+  One counting query per user and feed per expiry: the feed's query gives the ids of the events, which are grouped by category in the database.
   """
   def category_facets_my(user, time \\ :upcoming, opts \\ []) do
+    feed_name = opts[:feed_name] || :my_events
+
     Bonfire.Common.Cache.maybe_apply_cached(
-      &category_facets_my_without_cache/3,
-      [user, time, opts[:limit] || 20],
+      &category_facets_my_without_cache/4,
+      [user, time, opts[:limit] || 20, feed_name],
       Keyword.merge(
         [
-          cache_key: "Bonfire.Gatherings.Events.category_facets:my:#{id(user)}:#{time}",
+          cache_key: "Bonfire.Gatherings.Events.category_facets:#{feed_name}:#{id(user)}:#{time}",
           expire: category_facets_expire(time)
         ],
         Keyword.take(opts, [:cache])
@@ -382,10 +435,10 @@ defmodule Bonfire.Gatherings.Events do
   end
 
   @doc false
-  def category_facets_my_without_cache(user, time, limit) do
+  def category_facets_my_without_cache(user, time, limit, feed_name \\ :my_events) do
     event_ids =
       feed_event_ids(
-        :my,
+        feed_name,
         %{time_span: if(time == :upcoming, do: :current_and_upcoming, else: :past)},
         user
       )
@@ -397,7 +450,7 @@ defmodule Bonfire.Gatherings.Events do
 
   # the feed's own query, so counts and dots follow the same filters, follows and boundaries as the list
   defp feed_event_ids(feed_name, filters, user) do
-    Bonfire.Social.FeedLoader.feed(
+    event_feed(
       feed_name,
       Map.merge(%{object_types: ["Event"]}, filters),
       current_user: user,
@@ -417,7 +470,7 @@ defmodule Bonfire.Gatherings.Events do
   @doc """
   The days of `month` on which events start, in `time_zone` (UTC when it is not a known zone), as `Date`s in order: the dots of the events page's calendar (`Bonfire.Gatherings.Web.WidgetEventsCalendarLive`).
 
-  Counted through the feed loader as the list is (`list_by_feed/3`), with the list's own `filters` (its category or label `tags`, `nearby`, …), from the feed `feed_name` (`:custom`, or `:my` for My events), within the viewer's boundaries (`current_user`), so the day of an event they may not see gets no dot. Ended events count too. The list's side of now, dates and order are left out: the month replaces them.
+  Counted through the feed loader as the list is (`list_by_feed/3`), with the list's own `filters` (its category or label `tags`, `nearby`, …), from the feed `feed_name` (`:custom`, `:following` or `:my_events`), within the viewer's boundaries (`current_user`), so the day of an event they may not see gets no dot. Ended events count too. The list's side of now, dates and order are left out: the month replaces them.
 
   Not cached: a cached month kept the dots of events created, edited, deleted or hidden since, and deletes and boundary changes happen outside this module, so no cache key could be cleared on every write. It is one query per month shown, on the indexed `has_beginning`.
   """
