@@ -26,7 +26,9 @@ defmodule Bonfire.Gatherings.Web.EventRSVPLive do
 
   # the viewer may not join the event but may ask to attend it, so going is a request
   prop ask_to_attend, :any, default: nil
-  # the viewer has asked to attend, and the organiser has not decided yet
+  # the event has ended, so there is nothing left to answer
+  prop ended, :any, default: nil
+  # `:requested` while the viewer has asked to attend, and the organiser has not decided yet
   prop my_request, :any, default: nil
   # `[%{request:, person:}]`, only for the organiser
   prop requests_list, :any, default: nil
@@ -35,9 +37,11 @@ defmodule Bonfire.Gatherings.Web.EventRSVPLive do
   prop request_decided, :any, default: nil
 
   def update_many(assigns_sockets) do
-    # a decision is only that message, without the assigns the batch preload reads
-    {_decided, others} =
-      Enum.split_with(assigns_sockets, fn {assigns, _} -> assigns[:request_decided] end)
+    # a decision, or an answer to the viewer's request, is only that message, without the assigns the batch preload reads
+    {_messages, others} =
+      Enum.split_with(assigns_sockets, fn {assigns, _} ->
+        assigns[:request_decided] || assigns[:request_answered]
+      end)
 
     loaded =
       if others == [],
@@ -48,11 +52,26 @@ defmodule Bonfire.Gatherings.Web.EventRSVPLive do
           |> Enum.zip(others)
           |> Map.new(fn {socket, {assigns, _}} -> {assigns.id, socket} end)
 
-    Enum.map(assigns_sockets, fn {assigns, socket} ->
-      if assigns[:request_decided],
-        do: after_decision(socket, assigns.request_decided),
-        else: Map.fetch!(loaded, assigns.id)
+    assigns_sockets
+    |> Enum.map(fn {assigns, socket} ->
+      cond do
+        assigns[:request_decided] ->
+          after_decision(socket, assigns.request_decided)
+
+        assigns[:request_answered] ->
+          Bonfire.Gatherings.LiveHandler.refresh_answered(socket)
+
+        true ->
+          socket = Map.fetch!(loaded, assigns.id)
+
+          # so an answer from the event's host finds this block by its event
+          if object_id = id(e(assigns(socket), :object, nil)),
+            do: Bonfire.UI.Common.ComponentID.register_alias(__MODULE__, object_id, assigns.id)
+
+          socket
+      end
     end)
+    |> Bonfire.UI.Common.listen_for_request_answers(:my_request)
   end
 
   # an approved request makes the person going, so the counts and lists change; a declined one stays listed as declined, and nothing else changes
@@ -92,10 +111,16 @@ defmodule Bonfire.Gatherings.Web.EventRSVPLive do
     )
   end
 
-  @doc "What a button says: going is \"Ask to attend\" where the viewer may only ask, and \"Requested\" once they have."
-  def button_label(:going, _text, _ask_to_attend, true), do: l("Requested")
+  @doc "What a button says: going is \"Ask to attend\" where the viewer may only ask (and is not going yet, which the caller says), and \"Requested\" (`my_request: :requested`) once they have."
+  def button_label(:going, _text, _ask_to_attend, :requested), do: l("Requested")
   def button_label(:going, _text, true, _my_request), do: l("Ask to attend")
   def button_label(_answer, text, _ask_to_attend, _my_request), do: text
+
+  @doc "What the viewer of an ended event is told of the answer they gave, in place of the buttons; nil when they gave none (an invitation is not one)."
+  def past_answer_text(:going), do: l("You said you were going")
+  def past_answer_text(:interested), do: l("You were interested")
+  def past_answer_text(:not_going), do: l("You couldn't go")
+  def past_answer_text(_), do: nil
 
   def count_text(%{going: n}, :going), do: l("%{count} going", count: n)
   def count_text(%{interested: n}, :interested), do: l("%{count} interested", count: n)

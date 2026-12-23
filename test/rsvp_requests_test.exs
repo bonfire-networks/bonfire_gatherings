@@ -83,6 +83,27 @@ defmodule Bonfire.Gatherings.RSVPRequestsTest do
 
       refute pending?(me, event)
     end
+
+    for answer <- [:interested, :not_going] do
+      test "a pending request goes when the person answers #{answer} instead", %{
+        organiser: organiser,
+        me: me,
+        event: event
+      } do
+        assert {:ok, :requested} = RSVPs.answer(me, event, :going)
+        assert pending?(me, event)
+
+        assert {:ok, _} = RSVPs.answer(me, event, unquote(answer))
+
+        assert unquote(answer) == RSVPs.my_answer(me, event)
+        refute pending?(me, event)
+        assert {:ok, []} = RSVPs.list_requests_for_organiser(organiser, event)
+
+        # control: going still makes a request
+        assert {:ok, :requested} = RSVPs.answer(me, event, :going)
+        assert pending?(me, event)
+      end
+    end
   end
 
   describe "the organiser accepting a request" do

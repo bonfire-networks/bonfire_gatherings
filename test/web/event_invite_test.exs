@@ -157,12 +157,7 @@ defmodule Bonfire.Gatherings.Web.EventInviteTest do
       organiser: organiser,
       conn: organiser_conn
     } do
-      event = event!(organiser, "Secret Supper", "public", "open")
-
-      :ok =
-        Bonfire.Boundaries.Dimensions.apply_membership(event, "invite_only",
-          skip_boundary_check: true
-        )
+      event = event!(organiser, "Secret Supper", "public", "invite_only")
 
       {guest, guest_conn} = signed_in()
       refute Bonfire.Boundaries.can?(guest, :invite, event)
@@ -174,6 +169,70 @@ defmodule Bonfire.Gatherings.Web.EventInviteTest do
       guest_conn
       |> open(event)
       |> assert_has("[data-id=event_preview]", text: "Secret Supper")
+      |> refute_has("[data-role=invite_action]")
+    end
+  end
+
+  describe "the Invite action on an event hosted elsewhere" do
+    @remote_organiser "https://mocked.local/users/karen"
+
+    defp remote_event!(name, join_mode) do
+      {:ok, data} =
+        ActivityPub.Federator.Transformer.handle_incoming(%{
+          "@context" => "https://www.w3.org/ns/activitystreams",
+          "type" => "Event",
+          "id" => "https://mocked.local/events/#{Needle.UID.generate()}",
+          "attributedTo" => @remote_organiser,
+          "name" => name,
+          "joinMode" => join_mode,
+          "startTime" => DateTime.to_iso8601(DateTime.add(DateTime.utc_now(), 3600, :second)),
+          "endTime" => DateTime.to_iso8601(DateTime.add(DateTime.utc_now(), 7200, :second)),
+          "to" => ["https://www.w3.org/ns/activitystreams#Public"]
+        })
+
+      {:ok, event} = Bonfire.Federate.ActivityPub.Incoming.receive_activity(data)
+      event
+    end
+
+    # an invite-only event from its host, and the `Invite` its organiser sends to our person
+    defp invited_by_remote_organiser!(user) do
+      event = remote_event!("Faraway Feast", "invite")
+      {:ok, %{ap_id: invitee_id}} = ActivityPub.Actor.get_cached(pointer: user)
+      {:ok, %{data: %{"id" => event_id}}} = ActivityPub.Object.get_cached(pointer: event)
+
+      {:ok, _} =
+        ActivityPub.Federator.Transformer.handle_incoming(%{
+          "@context" => "https://www.w3.org/ns/activitystreams",
+          "type" => "Invite",
+          "id" => "#{event_id}/invite",
+          "actor" => @remote_organiser,
+          "object" => event_id,
+          "to" => [invitee_id]
+        })
+
+      event
+    end
+
+    test "is hidden even from someone its organiser invited, as only the host offers invitations",
+         %{} do
+      {invitee, invitee_conn} = signed_in()
+      event = invited_by_remote_organiser!(invitee)
+
+      invitee_conn
+      |> open(event)
+      |> assert_has("[data-id=event_preview]", text: "Faraway Feast")
+      |> refute_has("[data-role=invite_action]")
+    end
+
+    test "is hidden from a viewer of a public one", %{} do
+      {viewer, viewer_conn} = signed_in()
+      event = remote_event!("Open Faraway Feast", "free")
+
+      assert Bonfire.Boundaries.can?(viewer, :read, event), "control: they can see it"
+
+      viewer_conn
+      |> open(event)
+      |> assert_has("[data-id=event_preview]", text: "Open Faraway Feast")
       |> refute_has("[data-role=invite_action]")
     end
   end
@@ -206,6 +265,43 @@ defmodule Bonfire.Gatherings.Web.EventInviteTest do
       end)
 
       assert [_] = invited_edges(friend, event)
+    end
+
+    test "confirming from a picker left open past the event's end says it has ended", %{
+      conn: conn,
+      organiser: organiser
+    } do
+      event = event!(organiser, "Harvest Supper", "public", "open")
+      friend = fake_user!(fake_account!())
+
+      conn
+      |> open(event)
+      |> unwrap(fn view ->
+        view
+        |> element("[data-role=rsvp_going_menu] [data-role=invite_action] button")
+        |> render_click()
+
+        view
+        |> Phoenix.LiveViewTest.with_target("[data-role=invite_picker]")
+        |> render_click("toggle", %{"id" => id(friend), "name" => "Friend", "type" => "user"})
+
+        import Ecto.Query
+
+        from(t in Bonfire.Data.Time.TimeSpan, where: t.id == ^event.id)
+        |> Bonfire.Common.Repo.update_all(
+          set: [
+            has_beginning: DateTime.add(DateTime.utc_now(), -7200, :second),
+            has_end: DateTime.add(DateTime.utc_now(), -3600, :second)
+          ]
+        )
+
+        view |> element("[data-role=contact_picker_submit]") |> render_click()
+
+        assert Phoenix.LiveViewTest.render(view) =~ "This event has ended"
+        Phoenix.LiveViewTest.render(view)
+      end)
+
+      assert [] = invited_edges(friend, event)
     end
 
     test "picking a circle invites its members", %{conn: conn, organiser: organiser} do
@@ -460,14 +556,19 @@ defmodule Bonfire.Gatherings.Web.EventInviteTest do
       do:
         composer |> element("#define_permissions button[data-role=open_modal]") |> render_click()
 
-    test "shows for Private only, starts on Only organisers and posts the choice", %{
+    test "starts on Only organisers and posts the choice", %{
       organiser: user,
       account: account
     } do
       with_event_composer(user, account, fn composer ->
         open_modal(composer)
-        refute has_element?(composer, "[data-role=who_can_invite_section]")
-        refute has_element?(composer, "input[name=policy_who_can_invite]")
+        section = "[data-role=who_can_invite_section]"
+
+        assert has_element?(composer, "#{section} [data-type-policy-section=anyone_who_can_see]")
+        assert has_element?(composer, section, "Anyone who can see it")
+
+        for level <- ["organisers", "one_level", "chain"],
+            do: refute(has_element?(composer, "#{section} [data-type-policy-section=#{level}]"))
 
         composer
         |> element("[data-type-policy=private]")

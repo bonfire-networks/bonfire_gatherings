@@ -234,6 +234,40 @@ defmodule Bonfire.Gatherings.Events do
   @doc "Lists the events the viewer may see that have ended (the opposite of `list_upcoming/1`: an end passed, or with no end the end of the day it starts passed), most recent start first, a page at a time."
   def list_past(opts \\ []), do: list_by_time(:past, opts)
 
+  @doc """
+  Whether the event has ended at `now`, by the rule `list_past/1` uses: its end has passed, or with no end the day it starts is over, in the event's time zone (UTC when it has none, or one that is not known).
+
+  Reads the event's loaded `time_span` and queries nothing, so preload it first: it raises on an association that is not loaded. An event with no time span has not ended. For a list of events from the database, filter with `list_past/1` or `list_upcoming/1` instead.
+  """
+  def ended?(event, now \\ DateTime.utc_now())
+
+  def ended?(%{time_span: %Ecto.Association.NotLoaded{}}, _now),
+    do: raise(ArgumentError, "Events.ended?/2 needs the event's time_span preloaded")
+
+  def ended?(%{time_span: %{has_end: %DateTime{} = has_end}}, now),
+    do: DateTime.before?(has_end, now)
+
+  def ended?(%{time_span: %{has_beginning: %DateTime{} = has_beginning} = time_span}, now) do
+    zone = known_timezone(Map.get(time_span, :timezone)) || "Etc/UTC"
+
+    next_day =
+      has_beginning
+      |> DateTime.shift_zone!(zone, Tzdata.TimeZoneDatabase)
+      |> DateTime.to_date()
+      |> Date.add(1)
+
+    # a midnight the zone skips or repeats on a clock change: the later reading
+    midnight =
+      case DateTime.new(next_day, ~T[00:00:00], zone, Tzdata.TimeZoneDatabase) do
+        {:ok, midnight} -> midnight
+        {_gap_or_ambiguous, _, later} -> later
+      end
+
+    DateTime.before?(midnight, now)
+  end
+
+  def ended?(_event, _now), do: false
+
   # the two differ only in which side of now, and in which direction the start date is walked (the same index either way)
   defp list_by_time(time, opts) do
     opts = to_options(opts)
@@ -917,23 +951,95 @@ defmodule Bonfire.Gatherings.Events do
     local? = Bonfire.Social.is_local?(creator)
     slug = if local?, do: local_slug, else: remote_membership_slug(data)
 
-    if slug do
-      with :ok <-
-             Bonfire.Boundaries.Dimensions.apply_membership(event, slug,
-               skip_boundary_check: true,
-               # a client's public event carries the grant to ask (what the public boundary gives, and all that `on_request` is), which a default of invite only must take away for nobody to be let in or to ask
-               replace: opts[:replace] == true or (local? and slug == "invite_only")
-             ) do
+    applied =
+      if slug,
+        do:
+          Bonfire.Boundaries.Dimensions.apply_membership(event, slug,
+            skip_boundary_check: true,
+            # a public event carries the grant to ask (what the public boundary gives, and all that `on_request` is), which invite only must take away for nobody to be let in or to ask
+            replace: opts[:replace] == true or slug == "invite_only"
+          ),
+        else: :ok
+
+    with :ok <- applied do
+      cond do
+        # whoever can see it may invite to it, one sent to an external page (no slug) included
+        slug != "invite_only" -> Bonfire.Gatherings.WhoCanInvite.grant_viewers(event)
         # a local client's invite-only event takes the poster's default of who can invite, as one made in the composer does
-        if local? and slug == "invite_only",
-          do: Bonfire.Gatherings.WhoCanInvite.set_up(event, creator),
-          else: :ok
+        local? -> Bonfire.Gatherings.WhoCanInvite.set_up(event, creator)
+        true -> :ok
       end
     end
   end
 
-  # `joinMode` first (Mobilizon's: `free`, `restricted`, `external`; an absent one is read as `free`), else FEP-1cbd's `canAttend`; a value we do not know grants nothing (`invite_only`)
-  defp remote_membership_slug(%{"joinMode" => mode}) when is_binary(mode) and mode != "" do
+  @doc """
+  The ActivityPub ids of those who organise an event hosted elsewhere, from its stored AP document and what is already held here (nothing is fetched):
+
+    * every actor in its `attributedTo`
+    * for one of those that is a group, also the people held as its moderators
+    * the actors held here that its FEP-8a8e `organizers` name by id. An entry with only a name and a page (as Lauti sends) is not one
+
+  Empty for an event with no stored document. Limitation: it can only know what was stored, so an `attributedTo` that was reduced to one actor when the event arrived names only that one. Not for an event hosted here, whose organiser is its creator.
+  """
+  def remote_organisers(event) do
+    with {:ok, %{data: data}} <- ActivityPub.Object.get_cached(pointer: event) do
+      # the object itself, or embedded in the activity that brought it
+      document = if is_map(data["object"]), do: data["object"], else: data
+
+      attributed =
+        document["attributedTo"]
+        |> List.wrap()
+        |> Enum.map(&ActivityPub.Object.get_ap_id/1)
+        |> Enum.filter(&is_binary/1)
+
+      Enum.uniq(
+        attributed ++
+          Enum.flat_map(attributed, &group_moderator_ids/1) ++
+          held_organizer_ids(document["organizers"])
+      )
+    else
+      _ -> []
+    end
+  end
+
+  defp group_moderator_ids(ap_id) do
+    with {:ok, %{data: %{"type" => "Group"}, pointer_id: group_id}} when is_binary(group_id) <-
+           ActivityPub.Actor.get_cached(ap_id: ap_id) do
+      Bonfire.Common.Utils.maybe_apply(Bonfire.Classify.Categories, :moderators, [group_id],
+        fallback_return: []
+      )
+      |> Enum.flat_map(fn moderator ->
+        case ActivityPub.Actor.get_cached(pointer: moderator) do
+          {:ok, %{ap_id: moderator_ap_id}} -> [moderator_ap_id]
+          _ -> []
+        end
+      end)
+    else
+      _ -> []
+    end
+  end
+
+  # a list of entries, or a collection of them
+  defp held_organizer_ids(%{"items" => items}), do: held_organizer_ids(items)
+  defp held_organizer_ids(%{"orderedItems" => items}), do: held_organizer_ids(items)
+
+  defp held_organizer_ids(entries) do
+    entries
+    |> List.wrap()
+    |> Enum.flat_map(fn
+      %{"id" => id} when is_binary(id) -> [id]
+      id when is_binary(id) -> [id]
+      _ -> []
+    end)
+    |> Enum.filter(&match?({:ok, _}, ActivityPub.Actor.get_cached(ap_id: &1)))
+  end
+
+  @doc """
+  The membership slug an event hosted elsewhere gets from what its host's document (the map of an AP `Event`) says of who may attend: `open`, `on_request` or `invite_only`, never nil.
+
+  `joinMode` first (Mobilizon's: `free`, `restricted`, `external`; an absent one is read as `free`), else FEP-1cbd's `canAttend`; a value we do not know grants nothing (`invite_only`). Not for an event hosted here: what its membership is was chosen here (`Bonfire.Boundaries.Presets.membership_slug/1`).
+  """
+  def remote_membership_slug(%{"joinMode" => mode}) when is_binary(mode) and mode != "" do
     case mode do
       "free" -> "open"
       "restricted" -> "on_request"
@@ -941,7 +1047,7 @@ defmodule Bonfire.Gatherings.Events do
     end
   end
 
-  defp remote_membership_slug(%{"interactionPolicy" => %{"canAttend" => %{} = can_attend}}) do
+  def remote_membership_slug(%{"interactionPolicy" => %{"canAttend" => %{} = can_attend}}) do
     cond do
       present?(can_attend["automaticApproval"]) -> "open"
       present?(can_attend["manualApproval"]) -> "on_request"
@@ -949,7 +1055,7 @@ defmodule Bonfire.Gatherings.Events do
     end
   end
 
-  defp remote_membership_slug(_), do: "open"
+  def remote_membership_slug(_), do: "open"
 
   defp present?(value), do: value not in [nil, "", []]
 
@@ -1129,11 +1235,29 @@ defmodule Bonfire.Gatherings.Events do
     |> Map.put(:extra_info, %{
       info: %{
         "external_participation_url" => data["externalParticipationUrl"],
-        "online_address" => data["onlineAddress"] || virtual_location_url(data["location"])
+        "online_address" =>
+          data["onlineAddress"] || virtual_location_url(data["location"]) ||
+            website_link_url(data["attachment"])
       }
     })
-    |> Enums.maybe_put(:primary_geolocation, ap_place(data["location"]))
-    |> Enums.maybe_put(:place, ap_place_without_id(List.wrap(data["location"]) |> List.first()))
+    |> put_ap_place(List.wrap(data["location"]))
+  end
+
+  # an event may list several locations (Gancio puts the `VirtualLocation` first): the first stored `Place` among them, else the first one with no `id`
+  defp put_ap_place(attrs, locations) do
+    case Enum.find_value(locations, &ap_place/1) do
+      nil -> Enums.maybe_put(attrs, :place, Enum.find_value(locations, &ap_place_without_id/1))
+      geolocation -> Map.put(attrs, :primary_geolocation, geolocation)
+    end
+  end
+
+  # Mobilizon sends the link set as an event's online address as an `attachment` named "Website", leaving `onlineAddress` null. The library moves a received link's `href` into `url`
+  defp website_link_url(attachments) do
+    Enum.find_value(List.wrap(attachments), fn
+      %{"type" => "Link", "name" => "Website", "url" => [%{"href" => url} | _]} -> url
+      %{"type" => "Link", "name" => "Website", "href" => url} -> url
+      _ -> nil
+    end)
   end
 
   @doc "The IANA zone if known, else nil."
@@ -1163,7 +1287,6 @@ defmodule Bonfire.Gatherings.Events do
   end
 
   # the Geolocation the nested ingest made of the event's `Place` (Geolocate declares "Place"); an id-less Place has none
-  defp ap_place([first | _]), do: ap_place(first)
   defp ap_place(%{"id" => id}), do: ap_place(id)
 
   # only a stored `Place` (which Geolocate makes a Geolocation): a `location` that is anything else (eg. a Note) leaves the event without a place, rather than refusing it

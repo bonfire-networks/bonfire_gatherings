@@ -156,6 +156,33 @@ defmodule Bonfire.Gatherings.RSVPInvitesTest do
       event = event!(organiser)
       assert {:error, _} = RSVPs.invite(organiser, organiser, event)
     end
+
+    test "to an ended event is refused, and records and tells nothing", %{
+      organiser: organiser,
+      invitee: invitee
+    } do
+      event = event!(organiser)
+
+      from(t in Bonfire.Data.Time.TimeSpan, where: t.id == ^event.id)
+      |> Repo.update_all(
+        set: [
+          has_beginning: DateTime.add(DateTime.utc_now(), -7200, :second),
+          has_end: DateTime.add(DateTime.utc_now(), -3600, :second)
+        ]
+      )
+
+      # loaded again, as the struct in hand holds the times it was made with
+      event = Repo.get!(Bonfire.Gatherings.Event, event.id)
+      before = length(notifications(invitee))
+
+      assert {:error, :event_ended} = RSVPs.invite(organiser, invitee, event)
+      assert [] == invited_edges(invitee, event)
+      assert length(notifications(invitee)) == before
+
+      # control: one still ahead is invited to
+      future = event!(organiser)
+      assert {:ok, %Invited{}} = RSVPs.invite(organiser, invitee, future)
+    end
   end
 
   describe "on an invite-only event" do
@@ -221,6 +248,19 @@ defmodule Bonfire.Gatherings.RSVPInvitesTest do
       end
     end
 
+    test "an invitation arriving from elsewhere is held to the same: without :invite it is refused",
+         %{organiser: organiser, invitee: invitee} do
+      event = event!(organiser)
+      inviter = fake_user!(fake_account!())
+      grant!(event, inviter, [:read, :join])
+
+      assert {:error, :may_not_invite} = RSVPs.record_invitation(inviter, invitee, event)
+      assert {:error, _} = RSVPs.invite(inviter, invitee, event, skip_federation: true)
+
+      refute can?(invitee, :read, event)
+      assert [] == invited_edges(invitee, event)
+    end
+
     test "the chain goes on: someone invited under `chain` can invite, and their invitee can too",
          %{organiser: organiser, invitee: invitee} do
       event = event!(organiser, who_can_invite: "chain")
@@ -262,7 +302,7 @@ defmodule Bonfire.Gatherings.RSVPInvitesTest do
 
       assert [_] = invited_edges(invitee, event)
       assert Enum.any?(notifications(invitee), &(&1.activity.id == id))
-      refute can?(invitee, :invite, event)
+      assert can?(invitee, :invite, event)
 
       refute Acls.object_custom_acl_grants?(event, [invitee.id], :invite, true)
       refute Acls.object_custom_acl_grants?(event, [invitee.id], :join, true)
@@ -288,6 +328,65 @@ defmodule Bonfire.Gatherings.RSVPInvitesTest do
       stranger = fake_user!(fake_account!())
 
       assert {:error, _} = RSVPs.invite(stranger, fake_user!(fake_account!()), event)
+    end
+  end
+
+  describe "anyone who can see it" do
+    test "on an open event, a viewer holds :invite, and someone who cannot see it does not", %{
+      organiser: organiser,
+      invitee: viewer
+    } do
+      assert can?(viewer, :invite, open_event!(organiser))
+
+      shared =
+        event!(organiser,
+          boundary: "mentions",
+          membership: "on_request",
+          to_circles: [viewer.id]
+        )
+
+      assert can?(viewer, :invite, shared)
+      refute can?(fake_user!(fake_account!()), :invite, shared)
+    end
+
+    for {level, invite_on?} <- [{"anyone_who_can_see", true}, {"organisers", false}] do
+      test "invite-only shown to a circle, #{level}: a member nobody invited holds :invite: #{invite_on?}",
+           %{organiser: organiser, invitee: member} do
+        {:ok, circle} =
+          Bonfire.Boundaries.Circles.create(organiser, %{named: %{name: "friends"}})
+
+        {:ok, _} =
+          Bonfire.Boundaries.Circles.add_to_circles(member, circle, current_user: organiser)
+
+        event = event!(organiser, to_circles: [circle.id], who_can_invite: unquote(level))
+        outsider = fake_user!(fake_account!())
+
+        assert can?(member, :read, event)
+        refute can?(outsider, :read, event)
+        assert can?(member, :invite, event) == unquote(invite_on?)
+
+        result = RSVPs.invite(member, outsider, event)
+
+        if unquote(invite_on?) do
+          assert {:ok, %Invited{}} = result
+          assert can?(outsider, :join, event)
+        else
+          assert {:error, _} = result
+          refute can?(outsider, :read, event)
+        end
+      end
+    end
+
+    test "an event that grants no one :invite takes no invitation from a viewer", %{
+      organiser: organiser,
+      invitee: invitee
+    } do
+      event = event!(organiser, boundary: "public", membership: false)
+      viewer = fake_user!(fake_account!())
+      assert can?(viewer, :read, event)
+
+      assert {:error, _} = RSVPs.invite(viewer, invitee, event)
+      assert [] == invited_edges(invitee, event)
     end
   end
 

@@ -8,6 +8,7 @@ defmodule Bonfire.Gatherings.RSVPs do
   alias Bonfire.Data.Edges.Edge
   alias Bonfire.Data.Edges.EdgeTotal
   alias Bonfire.Gatherings.Event
+  alias Bonfire.Gatherings.Events
   alias Bonfire.Gatherings.RSVP.{Going, Interested, Invited, NotGoing}
   alias Bonfire.Gatherings.WhoCanInvite
   alias Bonfire.Social.Activities
@@ -31,26 +32,46 @@ defmodule Bonfire.Gatherings.RSVPs do
 
   The answer to an event hosted elsewhere is sent to its organiser alone (see `Bonfire.Gatherings.RSVPs.Federation`), once it is stored. The answer to an event hosted here is not federated.
 
-  An event hosted here that people ask to attend (its membership grants `:request` and not `:join`) takes going as a request to the organiser, who accepts or declines it (`accept_request/3`, `decline_request/3`); the answer is recorded when they accept. Interested and not going need no approval, so they are recorded at once.
+  An event hosted here that people ask to attend (its membership grants `:request` and not `:join`) takes going as a request to the organiser, who accepts or declines it (`accept_request/3`, `decline_request/3`); the answer is recorded when they accept. Interested and not going need no approval, so they are recorded at once, and take away a request still pending.
 
   Returns `{:ok, answer}`, the answer's struct with its `edge`: the same whether the answer is new, or already given. Returns `{:ok, :requested}` when going was sent as a request to attend, which is also the answer when it was already pending.
+
+  Once the event has ended (`Bonfire.Gatherings.Events.ended?/2`), no answer is given, changed or withdrawn: `{:error, :event_ended}`. Its `time_span` is read from the database here (one query), whatever the event passed in has loaded, as that may be from before it ended or was moved. `answer_for/5`, the organiser's decision, is not limited by this.
   """
   def answer(user, event, answer, opts \\ [])
 
   def answer(%{} = user, %{} = event, answer, opts) when answer in @answers do
-    event = repo().maybe_preload(event, created: [creator: [character: :peered]])
+    event =
+      event
+      |> current_time_span()
+      |> repo().maybe_preload(created: [creator: [character: :peered]])
 
     cond do
       not Bonfire.Boundaries.can?(user, :read, event) ->
         error(l("Sorry, you cannot answer this event"))
 
+      Events.ended?(event) ->
+        {:error, :event_ended}
+
       Bonfire.Boundaries.can?(user, :join, event) ->
         do_answer(user, event, answer, opts)
 
-      Bonfire.Social.is_local?(event) and Bonfire.Boundaries.can?(user, :request, event) ->
-        if answer == :going,
-          do: request_to_attend(user, event, opts),
-          else: do_answer(user, event, answer, opts)
+      Bonfire.Boundaries.can?(user, :request, event) ->
+        cond do
+          answer == :going ->
+            request_to_attend(user, event, opts)
+
+          Bonfire.Social.is_local?(event) ->
+            with {:ok, _} = result <- do_answer(user, event, answer, opts) do
+              clear_request(user, event)
+              result
+            end
+
+          # the `Join` waiting at the event's host is taken back before the new answer is sent
+          true ->
+            with {:ok, _} <- withdraw_request(user, event, opts),
+                 do: do_answer(user, event, answer, opts)
+        end
 
       Bonfire.Social.is_local?(event) ->
         error(l("Sorry, you may not attend this event"))
@@ -61,6 +82,83 @@ defmodule Bonfire.Gatherings.RSVPs do
   end
 
   def answer(_user, _event, _answer, _opts), do: error(l("Sorry, you cannot answer this event"))
+
+  # read again even when loaded, as what is passed in may be from before the event ended or was moved
+  defp current_time_span(event), do: repo().maybe_preload(event, :time_span, force: true)
+
+  @doc """
+  Takes back the person's pending request to attend an event hosted elsewhere: the request goes, and the `Join` sent for it is withdrawn from the event's host (`Bonfire.Gatherings.RSVPs.Federation`), unless `skip_federation: true`. Their recorded answer, if any, stays. Returns `{:ok, :withdrawn}`, or `{:ok, nil}` when nothing was pending.
+
+  Only the person's own request is touched, so no boundary is checked. For an event hosted here, nothing was sent, so pass `skip_federation: true` (as when someone elsewhere undoes their `Join`); the organiser declines a request with `decline_request/3` instead. `{:error, :event_ended}` once the event has ended, going by the `time_span` in the database. Costs two queries when nothing is pending.
+  """
+  def withdraw_request(user, event, opts \\ [])
+
+  def withdraw_request(%{} = user, %{} = event, opts) do
+    event = current_time_span(event)
+
+    with false <- Events.ended?(event),
+         {:ok, request} <- Requests.get(user, join_verb(), event, skip_boundary_check: true) do
+      clear_request(user, event)
+
+      # no answer: the federation module withdraws what was sent and sends nothing new
+      if !opts[:skip_federation], do: send_answer(user, event, request, nil, :requested)
+
+      {:ok, :withdrawn}
+    else
+      true -> {:error, :event_ended}
+      _ -> {:ok, nil}
+    end
+  end
+
+  @doc """
+  Settles the person's request to attend an event hosted elsewhere with its host's answer, and tells their open pages. Accepted, a pending request goes, they are recorded as going, and are notified of it. Refused, a pending request goes, and so does a going recorded by an earlier acceptance. Nothing is federated back. Returns `{:ok, :skipped}` when there was nothing to settle.
+
+  No permission is checked: only for an answer already known to come from the event's host (`Bonfire.Gatherings.RSVPs.Federation`). For an event hosted here, the organiser decides with `accept_request/3` and `decline_request/3`.
+  """
+  def settle_remote_request(person, event, accepted?) do
+    event = repo().maybe_preload(event, [:time_span, created: [creator: [character: :peered]]])
+
+    cond do
+      requested?(person, event) ->
+        result =
+          if accepted?,
+            do: do_answer(person, event, :going, skip_federation: true, notify_answerer: true),
+            else: {:ok, event}
+
+        with {:ok, _} <- result do
+          clear_request(person, event)
+          broadcast_request_answered(person, event)
+          result
+        end
+
+      # an answer to an ended event stays as history
+      not accepted? and not Events.ended?(event) and my_answer(person, event) == :going ->
+        with {:ok, _} <- remove(person, event) do
+          broadcast_request_answered(person, event)
+          {:ok, event}
+        end
+
+      true ->
+        {:ok, :skipped}
+    end
+  end
+
+  # the person's open pages showing the request pending reload the block (`Requests.answered_topic/2`), as a follow button does when a follow request is answered
+  defp broadcast_request_answered(person, event),
+    do:
+      Requests.broadcast_answered(person, event, Bonfire.Gatherings.Web.EventRSVPLive, %{
+        request_answered: true
+      })
+
+  # `previous` is what our records held before (`:requested`, an answer, or nil), which says what there is to take back from the host. Read it before it is replaced
+  defp send_answer(user, event, edge, answer, previous),
+    do:
+      Bonfire.Social.maybe_federate(user, @verb, edge, nil,
+        federation_module: Bonfire.Gatherings.RSVPs.Federation,
+        event: event,
+        answer: answer,
+        previous: previous
+      )
 
   @doc """
   Records the person's answer to the event on their behalf, as the organiser's decision (accepting someone's request to attend is one). Only someone who may moderate the event (its creator, or one the boundary lets `:mediate`) may; anyone else gets an error. The person's pending request to attend, if any, goes, as this answers it.
@@ -95,20 +193,27 @@ defmodule Bonfire.Gatherings.RSVPs do
   @doc """
   Invites the person to the event, as `inviter`, and tells them. Returns `{:ok, invited}` (an `Invited` with its `edge`: the invited person is the edge's subject, and the inviter the subject of its activity), or `{:ok, answer}` with their answer when they have answered already, in which case nothing is done. Inviting again is the same one invitation.
 
-  The inviter must be able to read the event, and not be the invitee. Then it depends on the event:
-    * An event hosted here that only invited people may attend (membership `invite_only`): the inviter must hold `:invite` on it (its creator always does), or the invitation is refused. The invitee is granted `:see`, `:read` and `:join` on the event's own ACL, and `:invite` too as the event's `Bonfire.Gatherings.WhoCanInvite` level says: not at all for `organisers`, only when the inviter is the organiser or holds `:administer` or `:mediate` on the event for `one_level`, always for `chain`.
+  The inviter must be able to read the event, hold `:invite` on it (`Bonfire.Gatherings.WhoCanInvite` says who does; its creator always does), and not be the invitee. Then it depends on the event:
+    * An event hosted here that only invited people may attend (membership `invite_only`): the invitee is granted `:see`, `:read` and `:join` on the event's own ACL, and `:invite` too as the event's `Bonfire.Gatherings.WhoCanInvite` level says: not at all for `organisers`, only when the inviter is the organiser or holds `:administer` or `:mediate` on the event for `one_level`, always for `chain` and `anyone_who_can_see`.
     * Any other event: a nudge. It is recorded and told, and nothing is granted, as the invitee could read and answer already. Someone who cannot read the event is refused (an error naming them), as there is nothing to nudge them to.
 
   The person's answer replaces the invitation. It is not counted. A new invitation to someone on another instance is sent on, once stored (`Bonfire.Gatherings.RSVPs.Federation`, verb `:invite`), unless `skip_federation: true`; one to a person here is not.
+
+  Once the event has ended (`Bonfire.Gatherings.Events.ended?/2`), nobody is invited: `{:error, :event_ended}`, and nothing is stored, told or sent.
   """
   def invite(inviter, invitee, event, opts \\ [])
 
-  def invite(%{} = inviter, %{} = invitee, %{} = event, opts) do
-    event = repo().maybe_preload(event, created: [creator: [character: :peered]])
+  def invite(%{} = inviter, %{} = invitee, %{} = event, opts),
+    do: check_and_invite(inviter, invitee, event, true, opts)
+
+  def invite(_inviter, _invitee, _event, _opts),
+    do: error(l("Sorry, you cannot invite people to this event"))
+
+  # `check_invite?` is false only for an invitation received for an event hosted elsewhere, whose host decides who may invite
+  defp check_and_invite(inviter, invitee, event, check_invite?, opts) do
+    event = repo().maybe_preload(event, [:time_span, created: [creator: [character: :peered]]])
     inviter = repo().maybe_preload(inviter, character: [:peered])
     invitee = repo().maybe_preload(invitee, character: [:peered])
-
-    invite_only? = invite_only_here?(event)
 
     cond do
       id(inviter) == id(invitee) ->
@@ -117,11 +222,14 @@ defmodule Bonfire.Gatherings.RSVPs do
       not Bonfire.Boundaries.can?(inviter, :read, event) ->
         error(l("Sorry, you cannot invite people to this event"))
 
-      invite_only? and not may_invite?(inviter, event) ->
+      Events.ended?(event) ->
+        {:error, :event_ended}
+
+      check_invite? and not may_invite?(inviter, event) ->
         error(l("Sorry, you may not invite people to this event"))
 
       # an invitation that grants access is how they come to read it, so only another one needs them to be able to already
-      not (invite_only? and may_invite?(inviter, event)) and
+      not invite_only_here?(event) and
           not Bonfire.Boundaries.can?(invitee, :read, event) ->
         error(l("Sorry, %{name} cannot see this event", name: invitee_name(invitee)))
 
@@ -130,8 +238,35 @@ defmodule Bonfire.Gatherings.RSVPs do
     end
   end
 
-  def invite(_inviter, _invitee, _event, _opts),
-    do: error(l("Sorry, you cannot invite people to this event"))
+  @doc """
+  Records an invitation that came from elsewhere (an `Invite` already received, by `Bonfire.Gatherings.RSVPs.Federation`) for one of our people, as `invite/4` does, with nothing federated. Returns what `invite/4` does.
+
+  An invitation to an event hosted here is taken only from someone who may invite to it (else `{:error, :may_not_invite}`). For one hosted elsewhere, its host decides who may invite, so `:invite` is not required of the inviter here. It lets the invitee see, read and join the event here only when it comes from the event's organiser, and never invite others to it, as only its host offers invitations; from anyone else it is a nudge, which grants nothing and is refused if the invitee cannot already see the event.
+
+  Not for invitations made here: use `invite/4`.
+  """
+  def record_invitation(%{} = inviter, %{} = invitee, %{} = event) do
+    event = repo().maybe_preload(event, [:time_span, created: [creator: [character: :peered]]])
+    local? = Bonfire.Social.is_local?(event)
+
+    cond do
+      local? and not may_invite?(inviter, event) ->
+        {:error, :may_not_invite}
+
+      true ->
+        if not local? and not Events.ended?(event),
+          do: grant_from_host(inviter, invitee, event)
+
+        check_and_invite(inviter, invitee, event, local?, skip_federation: true)
+    end
+  end
+
+  # the one place saying whose invitation lets our person into an event hosted elsewhere, granted on its boundary as the invitation arrives
+  defp grant_from_host(inviter, invitee, event) do
+    with {:ok, %{ap_id: inviter_ap_id}} <- ActivityPub.Actor.get_cached(pointer: inviter),
+         true <- inviter_ap_id in Events.remote_organisers(event),
+         do: grant_on(event, invitee, [:see, :read, :join])
+  end
 
   @doc "Whether an invitation from the person to the event grants the invitee access (the event is hosted here, only invited people may attend it, and the person may invite), as opposed to being a nudge."
   def grants_invitation?(%{} = inviter, %{} = event),
@@ -149,8 +284,7 @@ defmodule Bonfire.Gatherings.RSVPs do
       Bonfire.Social.is_local?(event) and
         Bonfire.Boundaries.Presets.membership_slug(event) == "invite_only"
 
-  defp may_invite?(inviter, event),
-    do: organiser?(inviter, event) or Bonfire.Boundaries.can?(inviter, :invite, event) == true
+  defp may_invite?(inviter, event), do: Bonfire.Boundaries.can?(inviter, :invite, event) == true
 
   defp organiser?(person, event),
     do: id(person) != nil and id(person) == e(event, :created, :creator_id, nil)
@@ -187,17 +321,21 @@ defmodule Bonfire.Gatherings.RSVPs do
   end
 
   defp grant_invitee(inviter, invitee, event) do
+    # `:see` too, as the event is listed (in notifications, say) only for those who may see it
+    verbs =
+      [:see, :read, :join] ++ if invitee_may_invite?(inviter, event), do: [:invite], else: []
+
+    grant_on(event, invitee, verbs)
+  end
+
+  defp grant_on(event, person, verbs) do
     with {:ok, acl} <-
            Bonfire.Boundaries.Acls.get_or_create_object_custom_acl(event,
              skip_boundary_check: true
            ) do
-      # `:see` too, as the event is listed (in notifications, say) only for those who may see it
-      verbs =
-        [:see, :read, :join] ++ if invitee_may_invite?(inviter, event), do: [:invite], else: []
-
       for verb <- verbs,
           do:
-            Bonfire.Boundaries.Grants.grant(id(invitee), uid!(acl), verb, true,
+            Bonfire.Boundaries.Grants.grant(id(person), uid!(acl), verb, true,
               skip_boundary_check: true
             )
     end
@@ -205,7 +343,7 @@ defmodule Bonfire.Gatherings.RSVPs do
 
   defp invitee_may_invite?(inviter, event) do
     case WhoCanInvite.get(event) do
-      "chain" ->
+      level when level in ["chain", "anyone_who_can_see"] ->
         true
 
       "one_level" ->
@@ -239,25 +377,41 @@ defmodule Bonfire.Gatherings.RSVPs do
   defp join_verb, do: Bonfire.Boundaries.Verbs.get_id!(:join)
 
   defp request_to_attend(user, event, opts) do
-    if requested?(user, event) do
-      {:ok, :requested}
-    else
-      organiser_id = e(event, :created, :creator_id, nil)
+    going_id = answer_table_id(:going)
 
-      with {:ok, _request} <-
-             Requests.request(
-               user,
-               join_verb(),
-               event,
-               Keyword.merge(opts,
-                 # the organiser decides, and reads the request (as it is addressed to them, as well as to the event), and nothing leaves this instance
-                 to_feeds: [notifications: List.wrap(organiser_id)],
-                 to_circles: Enum.reject([id(event), organiser_id], &is_nil/1),
-                 skip_federation: true
-               )
-             ) do
+    cond do
+      requested?(user, event) ->
         {:ok, :requested}
-      end
+
+      # accepted already: answering the same again changes nothing
+      match?(%{table_id: ^going_id}, edge = existing_edge(user, event)) ->
+        {:ok, answer_struct(edge)}
+
+      true ->
+        send_request(user, event, opts)
+    end
+  end
+
+  defp send_request(user, event, opts) do
+    organiser_id = e(event, :created, :creator_id, nil)
+
+    with {:ok, request} <-
+           Requests.request(
+             user,
+             join_verb(),
+             event,
+             Keyword.merge(opts,
+               # the organiser decides, and reads the request (as it is addressed to them, as well as to the event). The request itself federates nothing
+               to_feeds: [notifications: List.wrap(organiser_id)],
+               to_circles: Enum.reject([id(event), organiser_id], &is_nil/1),
+               skip_federation: true
+             )
+           ) do
+      # an organiser elsewhere is asked by the `Join`, whose answer settles the request (`settle_remote_request/3`)
+      if !Bonfire.Social.is_local?(event) and !opts[:skip_federation],
+        do: send_answer(user, event, request, :going, my_answer(user, event))
+
+      {:ok, :requested}
     end
   end
 
@@ -327,15 +481,20 @@ defmodule Bonfire.Gatherings.RSVPs do
     end
   end
 
-  @doc "Declines someone's request to attend the event, as its organiser (or someone who may moderate it): it is marked ignored and nothing is sent to the person, who may ask again. Returns `:not_for_events` for any request that is not to attend an event."
+  @doc "Declines someone's request to attend the event, as its organiser (or someone who may moderate it): it is marked ignored, and they may ask again. Someone here is told nothing; someone elsewhere gets a `Reject` of their `Join`. Returns `:not_for_events` for any request that is not to attend an event."
   def decline_request(decider, request_or_id, opts \\ []) do
     with {:ok, edge} <- event_request(request_or_id),
          {:ok, event} <- local_event(edge.object_id),
-         true <- may_decide?(decider, event) || error(l("Sorry, only the organiser can decide")) do
-      Requests.mark_ignored(
-        request_or_id,
-        Keyword.merge(opts, current_user: decider, skip_boundary_check: true)
-      )
+         true <- may_decide?(decider, event) || error(l("Sorry, only the organiser can decide")),
+         {:ok, person} <- Bonfire.Common.Needles.get(edge.subject_id, skip_boundary_check: true),
+         person = repo().maybe_preload(person, character: [:peered]),
+         {:ok, declined} <-
+           Requests.mark_ignored(
+             request_or_id,
+             Keyword.merge(opts, current_user: decider, skip_boundary_check: true)
+           ) do
+      Bonfire.Gatherings.RSVPs.Federation.reject_requested_join(event, person)
+      {:ok, declined}
     else
       :not_for_events -> :not_for_events
       other -> other
@@ -421,6 +580,16 @@ defmodule Bonfire.Gatherings.RSVPs do
   end
 
   defp insert_replacing(user, event, answer, existing, opts) do
+    send? = not Bonfire.Social.is_local?(event) and !opts[:skip_federation]
+
+    previous =
+      cond do
+        not send? -> nil
+        requested?(user, event) -> :requested
+        existing -> answer_of(existing.table_id)
+        true -> nil
+      end
+
     with {:ok, inserted} = result <-
            repo().transact_with(fn ->
              if existing, do: delete_answer(user, event)
@@ -432,7 +601,7 @@ defmodule Bonfire.Gatherings.RSVPs do
                event,
                Keyword.merge(opts,
                  boundary: "mentions",
-                 # only the organiser's decision tells the person their own answer (`accept_request/3`)
+                 # only the organiser's decision tells the person their own answer (`accept_request/3`, `settle_remote_request/3`)
                  to_feeds: if(opts[:notify_answerer], do: [notifications: [id(user)]], else: []),
                  to_circles: if(opts[:notify_answerer], do: [id(user)], else: []),
                  skip_federation: true
@@ -440,13 +609,7 @@ defmodule Bonfire.Gatherings.RSVPs do
              )
            end) do
       # sent once the answer is stored, and only for an event hosted elsewhere
-      if not Bonfire.Social.is_local?(event) and !opts[:skip_federation],
-        do:
-          Bonfire.Social.maybe_federate(user, @verb, inserted, nil,
-            federation_module: Bonfire.Gatherings.RSVPs.Federation,
-            event: event,
-            answer: answer
-          )
+      if send?, do: send_answer(user, event, inserted, answer, previous)
 
       result
     end
@@ -455,17 +618,19 @@ defmodule Bonfire.Gatherings.RSVPs do
   @doc """
   Takes the person's answer to the event back, so they have none (which is not the same as "not going"), and the organiser's notification of it goes too. Returns `{:ok, answer}` with the answer that was removed, or `{:ok, nil}` when there was none.
 
-  Only the person's own answer is touched, so no boundary is checked. Nothing is federated: this is for an answer that was itself received over ActivityPub, being withdrawn.
+  Only the person's own answer is touched, so no boundary is checked. Nothing is federated: this is for an answer that was itself received over ActivityPub, being withdrawn. `{:error, :event_ended}` once the event has ended (going by the `time_span` in the database, read here), as the answer stays as history.
   """
   def remove(%{} = user, %{} = event) do
-    case answers_query(user, event) |> repo().one() do
-      nil ->
-        {:ok, nil}
+    event = current_time_span(event)
 
-      %{table_id: table_id} ->
-        with {:ok, _} <- repo().transact_with(fn -> {:ok, delete_answer(user, event)} end) do
-          {:ok, answer_of(table_id)}
-        end
+    with false <- Events.ended?(event),
+         %{table_id: table_id} <- answers_query(user, event) |> repo().one(),
+         {:ok, _} <- repo().transact_with(fn -> {:ok, delete_answer(user, event)} end) do
+      {:ok, answer_of(table_id)}
+    else
+      true -> {:error, :event_ended}
+      nil -> {:ok, nil}
+      error -> error
     end
   end
 

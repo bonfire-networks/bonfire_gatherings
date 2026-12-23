@@ -1,11 +1,16 @@
 defmodule Bonfire.Gatherings.WhoCanInvite do
   @moduledoc """
-  Who may invite people to an event that only invited people may attend (membership `invite_only`), as the choice made when it was created. It is kept in the `info` map of the event's `extra_info` (`"who_can_invite"`), with the links, since it is one value that belongs to that event alone and is read only when someone invites.
+  Who may invite people to an event. It is set as `:invite` grants on the event's own ACL, so whether someone may is one `can?(person, :invite, event)`.
 
-  The levels:
+  Invitations are offered only where the event is hosted, so nobody gets `:invite` on an event hosted elsewhere. On one hosted here that is not invite only, anyone who can see it may (`grant_viewers/1`). On one only invited people may attend (membership `invite_only`), it is the choice made when it was created, kept in the `info` map of the event's `extra_info` (`"who_can_invite"`), with the links, since it is one value that belongs to that event alone and is read only when someone invites.
+
+  Limitations: the grants are made when the event is created or received, so someone it is shown to only later gets none, and making it invite only later does not take back those made before.
+
+  The levels of an invite-only event:
     * `"organisers"` - those who hold `:invite` on the event can invite (the organiser always does), and the people they invite do not get it
     * `"one_level"` - the people invited by the organiser (or by someone who holds `:administer` or `:mediate` on the event) get `:invite`, and the people they invite do not (the default)
     * `"chain"` - everyone invited gets `:invite`
+    * `"anyone_who_can_see"` - whoever can see the event gets `:invite`, invited or not, and so does everyone invited
 
   The choice a person makes for events they create comes from the `[:bonfire_gatherings, :default_who_can_invite]` setting.
   """
@@ -18,7 +23,8 @@ defmodule Bonfire.Gatherings.WhoCanInvite do
 
   @setting [:bonfire_gatherings, :default_who_can_invite]
   @key "who_can_invite"
-  @levels ["organisers", "one_level", "chain"]
+  @anyone "anyone_who_can_see"
+  @levels ["organisers", "one_level", "chain", @anyone]
   @default "one_level"
 
   @doc "The setting that holds the default level."
@@ -49,13 +55,14 @@ defmodule Bonfire.Gatherings.WhoCanInvite do
               "Default setting for who can invite more people to the private events you organise."
             ),
           scopes: [:user, :instance],
-          type: {:enum, ["organisers", "one_level", "chain"]},
+          type: {:enum, ["organisers", "one_level", "chain", "anyone_who_can_see"]},
           # written out, as the registry can't read `@default`, so the settings page showed no choice selected
           default: "one_level",
           labels: %{
             "organisers" => l("Only organisers"),
             "one_level" => l("Organisers and the people they invite"),
-            "chain" => l("Anyone invited")
+            "chain" => l("Anyone invited"),
+            "anyone_who_can_see" => l("Anyone who can see it")
           }
         ],
         [:bonfire_gatherings, :default_who_can_invite],
@@ -79,7 +86,9 @@ defmodule Bonfire.Gatherings.WhoCanInvite do
   end
 
   @doc """
-  Sets an invite-only event made here up for invitations: keeps its level (`level`, else the creator's default), and gives its creator `:invite` on the event's own ACL, which is made if it has none, so the invitations grant from it. Returns `:ok`, or `{:error, reason}`; nothing is done for a creator on another instance, whose host takes care of its invitations.
+  Sets an invite-only event made here up for invitations: keeps its level (`level`, else the creator's default), and gives its creator `:invite` on the event's own ACL, which is made if it has none, so the invitations grant from it. With the level `anyone_who_can_see`, those who can see it get it too (`grant_viewers/1`). Returns `:ok`, or `{:error, reason}`; nothing is done for a creator on another instance, whose host takes care of its invitations.
+
+  For an event that is not invite only, call `grant_viewers/1` instead: it has no level to keep.
   """
   def set_up(event, creator, level \\ nil) do
     cond do
@@ -90,7 +99,9 @@ defmodule Bonfire.Gatherings.WhoCanInvite do
         {:error, "No such level of who can invite"}
 
       true ->
-        with :ok <- put(event, level || default(creator)),
+        level = cast(level) || default(creator)
+
+        with :ok <- put(event, level),
              {:ok, acl} <-
                Bonfire.Boundaries.Acls.get_or_create_object_custom_acl(event,
                  current_user: creator,
@@ -100,8 +111,39 @@ defmodule Bonfire.Gatherings.WhoCanInvite do
             skip_boundary_check: true
           )
 
-          :ok
+          if level == @anyone, do: grant_viewers(event), else: :ok
         end
+    end
+  end
+
+  @doc """
+  Gives `:invite` on the event's own ACL (made if it has none) to everyone its boundaries let read it now (people, and circles such as local or guest), and to its creator. An event hosted elsewhere is left alone (`:ok`), as invitations are offered only where an event is hosted. Returns `:ok`, or the first refusal. Safe to repeat.
+
+  No permission is checked: for when the event is made or received, or a data migration. Someone it is shown to later gets nothing until it is called again, and nothing is taken back from someone who can no longer read it (they cannot invite, as `Bonfire.Gatherings.RSVPs.invite/4` asks that they read it). Costs a query for who reads it, and a write for each of them.
+  """
+  def grant_viewers(event) do
+    event = repo().maybe_preload(event, created: [creator: [character: [:peered]]])
+
+    if Bonfire.Social.is_local?(event), do: do_grant_viewers(event), else: :ok
+  end
+
+  defp do_grant_viewers(event) do
+    with {:ok, acl} <-
+           Bonfire.Boundaries.Acls.get_or_create_object_custom_acl(event,
+             skip_boundary_check: true
+           ) do
+      [e(event, :created, :creator_id, nil)]
+      |> Enum.concat(
+        event
+        |> Bonfire.Boundaries.Controlleds.list_subjects_by_verb(:read)
+        |> Enum.map(&id/1)
+      )
+      |> Enum.reject(&is_nil/1)
+      |> Enum.uniq()
+      |> Enum.map(
+        &Bonfire.Boundaries.Grants.grant(&1, uid!(acl), :invite, true, skip_boundary_check: true)
+      )
+      |> Enum.find(:ok, &match?({:error, _}, &1))
     end
   end
 

@@ -11,6 +11,8 @@ defmodule Bonfire.Gatherings.Acts.Membership do
     * `:on` - key to find the stored event at, default: `:event`.
 
   An event only people invited may attend (`invite_only`) is let join by the people it is shown to (those mentioned or picked in its boundary), as the slug alone grants no one `:join`.
+
+  On any other, whoever can see it may invite to it (`Bonfire.Gatherings.WhoCanInvite.grant_viewers/1`).
   """
   use Bonfire.Common.Utils
   import Untangle
@@ -76,5 +78,6 @@ defmodule Bonfire.Gatherings.Acts.Membership do
         options[:who_can_invite]
       )
 
-  defp maybe_set_up_invitations(_event, _slug, _options), do: :ok
+  defp maybe_set_up_invitations(event, _slug, _options),
+    do: Bonfire.Gatherings.WhoCanInvite.grant_viewers(event)
 end

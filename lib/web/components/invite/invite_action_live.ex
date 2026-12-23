@@ -10,15 +10,15 @@ defmodule Bonfire.Gatherings.Web.InviteActionLive do
 
   prop parent_id, :any, default: nil
 
-  @doc "Whether the viewer may invite to the event: on an invite-only event, only who holds `:invite` there (read from the boundary the page loaded, else asked of the event); on any other, anyone signed in who can see it."
+  @doc "Whether the viewer may invite to the event: nobody once it has ended (`Bonfire.Gatherings.Events.ended?/2`), else who holds `:invite` there (read from the boundary the page loaded, else asked of the event). The object's `time_span` must be loaded, or it raises. It only decides what is shown: `Bonfire.Gatherings.RSVPs.invite/4` does the refusing."
   def may_invite?(context, object, object_boundary) do
     case current_user(context) do
       nil ->
         false
 
       user ->
-        Bonfire.Boundaries.can?(user, :invite, boundary_or_object(object, object_boundary)) or
-          Bonfire.Boundaries.Presets.membership_slug(object) != "invite_only"
+        not Bonfire.Gatherings.Events.ended?(object) and
+          Bonfire.Boundaries.can?(user, :invite, boundary_or_object(object, object_boundary))
     end
   end
 

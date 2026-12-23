@@ -14,7 +14,7 @@ defmodule Bonfire.Gatherings.Web.CalendarController do
         |> send_resp(200, Calendar.to_ics(event))
 
       _ ->
-        send_resp(conn, 404, "Not found")
+        send_resp(conn, 404, "Not Found")
     end
   end
 end
