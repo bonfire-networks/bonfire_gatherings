@@ -855,10 +855,10 @@ defmodule Bonfire.Gatherings.Web.EventsPageTest do
       |> assert_has("[data-id=event_preview]", text: "Harvest Supper")
       |> assert_has("[data-role=feed_preferences_widget]")
       |> refute_has("[data-role=toggle_filters]")
-      # events are not replies, nor group activities, but they are shared as boosts
+      # events are not replies, nor group activities, and boosts are always included so their switch is hidden
       |> refute_has("[data-role=feed_override_toggle][name='scope[group_activity]']")
       |> refute_has("[data-role=feed_override_toggle][name='scope[replies]']")
-      |> assert_has("[data-role=feed_override_toggle][name='scope[boosts]']")
+      |> refute_has("[data-role=feed_override_toggle][name='scope[boosts]']")
       # Nearby is above "Filters"; Happening is in it, as the calendar above takes its row's place
       |> assert_has("[data-role=feed_top_filters] [data-row=nearby]")
       |> refute_has("[data-role=feed_top_filters] [data-row=happening]")
@@ -1148,6 +1148,17 @@ defmodule Bonfire.Gatherings.Web.EventsPageTest do
       |> click_button("[data-role=feed_order_option]", "Soonest first")
       |> wait_async()
       |> assert_has("[data-role=events_day]")
+    end
+
+    test "the filters widget has no Boosts switch, as boosted events are always listed", %{
+      conn: conn
+    } do
+      conn
+      |> visit("/events")
+      |> wait_async()
+      # control: the widget is there, with its sort row
+      |> assert_has("[data-role=feed_preferences_widget] select[name=feed_order]")
+      |> refute_has("[data-role=feed_override_toggle][name='scope[boosts]']")
     end
 
     test "the map's filters have no sort row, and its markers stay in start order whatever sort is sent; the list's sidebar keeps the row",
@@ -1443,8 +1454,7 @@ defmodule Bonfire.Gatherings.Web.EventsPageTest do
                1
     end
 
-    test "an event a followed person boosted is listed, and turning Boosts off in the widget hides it",
-         %{conn: conn, me: me} do
+    test "an event a followed person boosted is listed", %{conn: conn, me: me} do
       friend = other_user!()
       stranger = other_user!()
       follow!(me, friend)
@@ -1458,14 +1468,16 @@ defmodule Bonfire.Gatherings.Web.EventsPageTest do
       |> wait_async()
       |> assert_has("[data-id=event_preview]", text: "Shared Gathering")
       |> assert_has("[data-id=event_preview]", text: "Friend Own Gathering")
-      |> unwrap(fn view ->
-        view
-        |> Phoenix.LiveViewTest.element("[data-role=feed_override_toggle][name='scope[boosts]']")
-        |> Phoenix.LiveViewTest.render_click()
-      end)
-      |> wait_async()
-      |> assert_has("[data-id=event_preview]", text: "Friend Own Gathering")
-      |> refute_has("[data-id=event_preview]", text: "Shared Gathering")
+
+      # turning Boosts off is not checked here, as its switch is hidden on the events page
+      # |> unwrap(fn view ->
+      #   view
+      #   |> Phoenix.LiveViewTest.element("[data-role=feed_override_toggle][name='scope[boosts]']")
+      #   |> Phoenix.LiveViewTest.render_click()
+      # end)
+      # |> wait_async()
+      # |> assert_has("[data-id=event_preview]", text: "Friend Own Gathering")
+      # |> refute_has("[data-id=event_preview]", text: "Shared Gathering")
     end
 
     test "the chips and the tabs keep to My events and its time", %{conn: conn, me: me} do

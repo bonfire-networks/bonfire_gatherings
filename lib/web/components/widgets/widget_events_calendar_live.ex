@@ -1,6 +1,6 @@
 defmodule Bonfire.Gatherings.Web.WidgetEventsCalendarLive do
   @moduledoc """
-  The month calendar in the sidebar of `/events`: a dot on each day an event of the list starts (`Bonfire.Gatherings.Events.start_days/3`, with the list's own filters and the viewer's boundaries), and a click on a day narrows the list to it.
+  The month calendar in the sidebar of `/events`: a dot on each day an event of the list starts (`Bonfire.Gatherings.Events.start_days/3`, with the list's own filters and the viewer's boundaries), and a click on a day scrolls to it if the list already shows it (the colocated JS hook, on the list's `data-date` day groups, with nothing sent to the server), else narrows the list to it.
 
   The picked day is not kept here but read from the list's filters (`happening_from` and `happening_until` spanning one day in the viewer's zone), so whatever else changes them (Filters, the reset button, Discover and My events) leaves the calendar in step. A click sends the filters to the page as the filters panel does (`{Bonfire.UI.Social.FeedFiltersModalContentLive, :apply, filters}`, which `Bonfire.Gatherings.Web.EventsLive` handles); a click on the picked day clears it. The month shown is this component's own state: it opens on the current month and stays where the viewer moved it when the page sends new filters.
 
@@ -43,7 +43,9 @@ defmodule Bonfire.Gatherings.Web.WidgetEventsCalendarLive do
   def handle_event("previous_month", _params, socket),
     do:
       {:noreply,
-       socket |> assign(month: Date.shift(socket.assigns.month, month: -1)) |> load_days()}
+       socket
+       |> assign(month: Date.shift(socket.assigns.month, month: -1))
+       |> load_days()}
 
   def handle_event("next_month", _params, socket),
     do:

@@ -79,4 +79,36 @@ defmodule Bonfire.Gatherings.Web.EventsCalendarTest do
     |> assert_has(day_button(day(3)))
     |> refute_has("#{day_button(day(3))} [data-role=calendar_dot]")
   end
+
+  # the scrolling itself is in the component's JS hook, which these tests don't run: they check what it matches on
+  defp day_group(date),
+    do: "[data-role=events_day_group][data-date='#{Date.to_iso8601(date)}']"
+
+  test "each day group of the list carries its date, the same as its day in the calendar",
+       %{conn: conn, me: me} do
+    event!(me, "First Day Fair", noon(day(1)))
+    event!(me, "Twentieth Day Fair", noon(day(20)))
+
+    conn
+    |> visit("/events")
+    |> wait_async()
+    |> assert_has("#{day_group(day(1))} [data-id=event_preview]", text: "First Day Fair")
+    |> assert_has("#{day_group(day(20))} [data-id=event_preview]", text: "Twentieth Day Fair")
+    |> refute_has("#{day_group(day(1))} [data-id=event_preview]", text: "Twentieth Day Fair")
+    |> assert_has(day_button(day(20)))
+  end
+
+  test "in an order with no day headings, the group has no date", %{conn: conn, me: me} do
+    event!(me, "First Day Fair", noon(day(1)))
+
+    conn
+    |> visit("/events")
+    |> wait_async()
+    |> select("Sort", option: "Newest first")
+    |> wait_async()
+    # control: the group is there, with its event
+    |> assert_has("[data-role=events_day_group] [data-id=event_preview]", text: "First Day Fair")
+    |> refute_has("[data-role=events_day]")
+    |> refute_has("[data-role=events_day_group][data-date]")
+  end
 end

@@ -83,8 +83,15 @@ defmodule Bonfire.Gatherings.Web.EventsLive do
      )}
   end
 
-  # the controls that cannot change a list of events: replies (the events are not replies to anything listed), group activities, and the rows for the types of object, activity and media (everything listed is an event). Boosts stay, as events are shared by boosting them
-  @hidden_filters [:replies, :group_activity, :object_types, :activity_types, :media_types]
+  # the controls not offered for a list of events: replies and the types of object, activity and media cannot change it, group activities are not offered, and boosts are always included so their switch is hidden
+  @hidden_filters [
+    :replies,
+    :boosts,
+    :group_activity,
+    :object_types,
+    :activity_types,
+    :media_types
+  ]
 
   @doc "The props of the customize-feed widget (`Bonfire.UI.Social.WidgetCustomizeFeedLive`), as the sidebar and the inline panel of the tile and map views both render it: the list's own order and what the viewer applied, with no `event_target`, so the page itself receives what it sends. `calendar?` when the calendar is above it (the sidebar), which takes the Happening row's place."
   def customize_props(time, my?, filters, map? \\ false, calendar? \\ false) do
@@ -423,6 +430,12 @@ defmodule Bonfire.Gatherings.Web.EventsLive do
   defp day_of(event),
     do: Bonfire.Common.DatesTimes.format_day(EventLive.starts(event)) || l("Date unknown")
 
+  @doc "An event's start day (where it happens, as its day heading) as `YYYY-MM-DD`, else nil. The list's day groups carry it so the calendar can scroll to one; the calendar's days are in the viewer's zone, so near midnight an event elsewhere may not match."
+  def day_date(event) do
+    with %{local: local} <- EventLive.starts(event),
+         do: local |> DateTime.to_date() |> Date.to_iso8601()
+  end
+
   @doc "Today, Tomorrow or Yesterday for an event's start day, else nil."
   def day_word(event), do: Bonfire.Common.DatesTimes.relative_day(EventLive.starts(event))
 
@@ -533,7 +546,7 @@ defmodule Bonfire.Gatherings.Web.EventsLive do
     end
   end
 
-  # the switches of the customize-feed widget (Boosts and Group activities, `@hidden_filters`)
+  # the content switches of the customize-feed widget, none of which this page shows at present (`@hidden_filters`)
   def handle_event("set_filter_overrides", %{"key" => key, "on" => on}, socket)
       when on in ["true", "false"] do
     feeds_handler = maybe_module(Bonfire.Social.Feeds.LiveHandler)
