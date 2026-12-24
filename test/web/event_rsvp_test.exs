@@ -143,9 +143,10 @@ defmodule Bonfire.Gatherings.Web.EventRsvpTest do
     |> refute_has("[data-role=rsvp_count_interested]")
   end
 
-  test "someone going who may no longer join sees their answer, not that the event is invite only", %{
-    event: event
-  } do
+  test "someone going who may no longer join sees their answer, not that the event is invite only",
+       %{
+         event: event
+       } do
     {user, conn} = signed_in()
     {:ok, _} = RSVPs.answer(user, event, :going)
 
@@ -246,7 +247,9 @@ defmodule Bonfire.Gatherings.Web.EventRsvpTest do
         |> open(event)
         |> assert_has("[data-role=rsvp_going]", text: "Ask to attend")
         |> click_button("[data-role=rsvp_going]", "Ask to attend")
-        |> assert_has("[data-role=rsvp_status][data-state=requested]", text: "You asked to attend")
+        |> assert_has("[data-role=rsvp_status][data-state=requested]",
+          text: "You asked to attend"
+        )
         |> assert_has("[data-role=rsvp_count_going]", text: "0 going")
 
       organiser_answers("Accept", user)
@@ -348,9 +351,10 @@ defmodule Bonfire.Gatherings.Web.EventRsvpTest do
       assert nil == RSVPs.my_answer(user, ask)
     end
 
-    test "Change while the request waits switches to another answer, which takes the request back", %{
-      ask: ask
-    } do
+    test "Change while the request waits switches to another answer, which takes the request back",
+         %{
+           ask: ask
+         } do
       {user, conn} = signed_in()
 
       conn
@@ -365,10 +369,11 @@ defmodule Bonfire.Gatherings.Web.EventRsvpTest do
       assert :interested = RSVPs.my_answer(user, ask)
     end
 
-    test "Withdraw on a page left open while the organiser approved says so, and the person is going", %{
-      organiser: organiser,
-      ask: ask
-    } do
+    test "Withdraw on a page left open while the organiser approved says so, and the person is going",
+         %{
+           organiser: organiser,
+           ask: ask
+         } do
       {user, conn} = signed_in()
 
       session = conn |> open(ask) |> click_button("[data-role=rsvp_going]", "Ask to attend")
@@ -499,7 +504,9 @@ defmodule Bonfire.Gatherings.Web.EventRsvpTest do
         {"invite_only", "Invite only"},
         {"local:members", "Local members only"}
       ] do
-    test "a guest sees why, and no answer buttons, on a #{membership} event", %{organiser: organiser} do
+    test "a guest sees why, and no answer buttons, on a #{membership} event", %{
+      organiser: organiser
+    } do
       closed = event!(organiser, "Closed Supper", nil)
 
       # public events carry the grant to ask, which a membership applied over them replaces

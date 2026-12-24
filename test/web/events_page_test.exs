@@ -478,6 +478,12 @@ defmodule Bonfire.Gatherings.Web.EventsPageTest do
       assert popup =~ "The Old Barn"
       assert popup =~ "/discussion/#{event.id}"
 
+      # Leaflet inserts the attribute's value as HTML: the name is a link to the event, not the link's markup shown as text
+      assert popup
+             |> Floki.parse_fragment!()
+             |> Floki.find("a[href='/discussion/#{event.id}']")
+             |> Floki.text() == "Harvest Supper"
+
       doc = Floki.parse_document!(html)
 
       # the map is drawn around the events' places (the map's JS fits its view to `points`, and has no view without them, so draws no tiles)
@@ -499,6 +505,35 @@ defmodule Bonfire.Gatherings.Web.EventsPageTest do
       conn
       |> visit("/events")
       |> assert_has("[data-id=event_preview][data-layout=list]")
+    end
+
+    test "an event's popup on the map shows its place's name as plain text, without the markup it was given",
+         %{conn: conn, me: me} do
+      Process.put([:bonfire, :js_config, :mapbox_api_key], "test-key")
+      name = ~s(<img src=x onerror="window.__xss=1">Fish & Chips)
+
+      geo =
+        Bonfire.Geolocate.Simulate.fake_geolocation!(me, nil, %{
+          name: name,
+          lat: 45.07,
+          long: 7.69
+        })
+
+      event!(me, "Harvest Supper", hours(48), nil, %{
+        primary_geolocation: %{geolocation_id: geo.id}
+      })
+
+      {:ok, _view, html} = Phoenix.LiveViewTest.live(conn, "/events/map")
+
+      assert [popup] =
+               html
+               |> Floki.parse_document!()
+               |> Floki.attribute("[data-id=events_map] leaflet-marker", "popup")
+
+      popup = Floki.parse_fragment!(popup)
+
+      assert Floki.text(popup) == "Harvest SupperFish & Chips"
+      assert Floki.find(popup, "img") == []
     end
 
     test "the layout dropdown offers the map to signed-in users, not to guests", %{

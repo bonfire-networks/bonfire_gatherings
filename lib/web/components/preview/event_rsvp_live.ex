@@ -27,6 +27,7 @@ defmodule Bonfire.Gatherings.Web.EventRSVPLive do
 
   # the viewer clicked Change, so the buttons are back until they answer
   data editing, :boolean, default: false
+
   # the viewer clicked something in the block, whose button is then replaced: what replaces it takes the focus, which a page that only opened must not do
   data acted, :boolean, default: false
 
@@ -161,8 +162,7 @@ defmodule Bonfire.Gatherings.Web.EventRSVPLive do
 
   @doc "The icon, title and line for why the viewer may not answer; nil when there is no reason to give. An event hosted elsewhere has one reason for two cases, as what its host sent is stored as invite only both when it is and when the host takes no answers (`Bonfire.Gatherings.Events.remote_membership_slug/1`)."
   def blocked_text(:invite_only),
-    do:
-      {"ph:lock-duotone", l("Invite only"), l("Only people the organiser invites can attend.")}
+    do: {"ph:lock-duotone", l("Invite only"), l("Only people the organiser invites can attend.")}
 
   def blocked_text(:local_members),
     do:

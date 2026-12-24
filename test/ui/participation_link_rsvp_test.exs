@@ -69,7 +69,9 @@ defmodule Bonfire.Gatherings.Web.ParticipationLinkRsvpTest do
 
     conn
     |> open(event)
-    |> assert_has("[data-role=event_rsvp] [data-role=event_register]", text: "Register on their site")
+    |> assert_has("[data-role=event_rsvp] [data-role=event_register]",
+      text: "Register on their site"
+    )
     |> assert_has("[data-role=event_rsvp]", text: "Places are handled on tickets.example.local")
     |> assert_has("[data-role=rsvp_interested]", text: "Interested")
     |> assert_has("[data-role=rsvp_not_going]", text: "Not interested")

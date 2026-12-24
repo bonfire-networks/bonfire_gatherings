@@ -33,7 +33,9 @@ defmodule Bonfire.Gatherings.LiveHandler do
 
     # only a request sent to another instance has to be withdrawn there too
     result =
-      RSVPs.withdraw_request(current_user, event, skip_federation: Bonfire.Social.is_local?(event))
+      RSVPs.withdraw_request(current_user, event,
+        skip_federation: Bonfire.Social.is_local?(event)
+      )
 
     {:noreply, socket} = after_answer(result, socket, current_user, event)
 
