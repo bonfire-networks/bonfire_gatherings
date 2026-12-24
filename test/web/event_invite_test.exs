@@ -1,5 +1,5 @@
 defmodule Bonfire.Gatherings.Web.EventInviteTest do
-  @moduledoc "The Invite action on an event (in its boost menu and in the Going, Interested and Not going dropdowns), the picker it opens, and the \"Who can invite\" choice on the create form."
+  @moduledoc "The Invite action on an event (in its boost menu and in the answer box), the picker it opens, and the \"Who can invite\" choice on the create form."
   use Bonfire.Gatherings.ConnCase, async: false
   use Bonfire.Common.Utils
 
@@ -88,49 +88,6 @@ defmodule Bonfire.Gatherings.Web.EventInviteTest do
       |> open(post)
       |> assert_has("[data-role=boost_enabled]")
       |> refute_has("[data-role=invite_action]")
-    end
-
-    test "shows in the Going and Interested dropdowns of an event, and not in Not going", %{
-      organiser: organiser
-    } do
-      event = event!(organiser, "Harvest Supper", "public", "open")
-      {_user, conn} = signed_in()
-
-      conn
-      |> open(event)
-      |> assert_has("[data-role=rsvp_going_menu] [data-role=invite_action]")
-      |> assert_has("[data-role=rsvp_interested_menu] [data-role=invite_action]")
-      |> assert_has("[data-role=rsvp_not_going_menu]")
-      |> refute_has("[data-role=rsvp_not_going_menu] [data-role=invite_action]")
-    end
-
-    test "is not in the Not interested dropdown of an event with a participation link", %{
-      organiser: organiser
-    } do
-      {:ok, event} =
-        Events.create(
-          current_user: organiser,
-          boundary: "public",
-          membership: "open",
-          event_attrs: %{
-            post_content: %{name: "Nutcracker Dance Workshop"},
-            time_span: %{
-              has_beginning: DateTime.add(DateTime.utc_now(), 3600, :second),
-              has_end: DateTime.add(DateTime.utc_now(), 7200, :second)
-            },
-            extra_info: %{
-              info: %{"external_participation_url" => "https://tickets.example.local/x"}
-            }
-          }
-        )
-
-      {_user, conn} = signed_in()
-
-      conn
-      |> open(event)
-      |> assert_has("[data-role=rsvp_not_going_menu]", text: "Not interested")
-      |> refute_has("[data-role=rsvp_not_going_menu] [data-role=invite_action]")
-      |> assert_has("[data-role=rsvp_interested_menu] [data-role=invite_action]")
     end
 
     test "is next to Add to calendar in the row of the counts, and opens the picker", %{
@@ -249,7 +206,7 @@ defmodule Bonfire.Gatherings.Web.EventInviteTest do
       |> open(event)
       |> unwrap(fn view ->
         view
-        |> element("[data-role=rsvp_going_menu] [data-role=invite_action] button")
+        |> element("[data-role=rsvp_row] [data-role=invite_action] button")
         |> render_click()
 
         view
@@ -278,7 +235,7 @@ defmodule Bonfire.Gatherings.Web.EventInviteTest do
       |> open(event)
       |> unwrap(fn view ->
         view
-        |> element("[data-role=rsvp_going_menu] [data-role=invite_action] button")
+        |> element("[data-role=rsvp_row] [data-role=invite_action] button")
         |> render_click()
 
         view
@@ -318,7 +275,7 @@ defmodule Bonfire.Gatherings.Web.EventInviteTest do
       |> open(event)
       |> unwrap(fn view ->
         view
-        |> element("[data-role=rsvp_going_menu] [data-role=invite_action] button")
+        |> element("[data-role=rsvp_row] [data-role=invite_action] button")
         |> render_click()
 
         view

@@ -124,7 +124,7 @@ defmodule Bonfire.Gatherings.Web.EventAddToCalendarTest do
     |> assert_has("[data-role=add_to_calendar] a[data-role=add_google]")
   end
 
-  test "a viewer who may not answer (invite only) still has the menu, with no RSVP box", %{
+  test "a viewer who may not answer (invite only) still has the menu, in the box that says so", %{
     organiser: organiser
   } do
     event = event!(organiser, %{}, membership: "invite_only")
@@ -136,7 +136,7 @@ defmodule Bonfire.Gatherings.Web.EventAddToCalendarTest do
     |> visit("/discussion/#{event.id}")
     |> wait_async()
     |> assert_has("[data-id=event_preview]", text: "Harvest Supper")
-    |> refute_has("[data-role=event_rsvp]")
+    |> assert_has("[data-role=event_rsvp]", text: "Invite only")
     |> assert_has("[data-role=add_to_calendar]", count: 1)
     |> assert_has("[data-role=add_to_calendar] a[data-role=add_google]")
   end

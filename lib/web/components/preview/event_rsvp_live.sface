@@ -1,107 +1,137 @@
 <div id={@id}>
-  {!-- with no box (a viewer who may not answer), the calendar menu stands on its own --}
+  {!-- with no box (nothing to say yet), the calendar menu stands on its own --}
   <Bonfire.Gatherings.Web.AddToCalendarLive
-    :if={!(@rsvp_enabled && @counts)}
+    :if={!show_box?(assigns) && !@ended}
     id={"#{@id}_calendar"}
     object={@object}
   />
   <div
-    :if={@rsvp_enabled && @counts}
+    :if={show_box?(assigns)}
     data-role="event_rsvp"
     class="rounded-box border border-divider bg-base-100"
   >
-    <div
-      :if={@ended && past_answer_text(@my_answer)}
-      data-role="rsvp_past_answer"
-      class="p-4 type-meta text-base-content"
-    >{past_answer_text(@my_answer)}</div>
+    {!-- the container is this part only: around the whole box it would clip or move its menus --}
+    <div class="@container p-4 flex flex-col gap-3">
+      <Bonfire.Gatherings.Web.EventStatusLive
+        :if={@ended}
+        state={:ended}
+        icon="ph:clock-duotone"
+        title={l("This event has ended")}
+        text={past_answer_text(@my_answer)}
+      />
 
-    <div :if={!@ended && !current_user_id(@__context__)} class="p-4">
-      <div class={"grid gap-2", "grid-cols-3": !@participation_link, "grid-cols-2": @participation_link}>
-        {#for {answer, text} <- buttons(@participation_link)}
-          <LinkLive
-            to={remote_interaction_url(@object, @__context__)}
-            class="btn btn-sm w-full btn-outline border-divider"
-            opts={"data-role": "rsvp_#{answer}"}
-          >{text}</LinkLive>
-        {/for}
-      </div>
-    </div>
+      <Bonfire.Gatherings.Web.EventParticipationLinkLive
+        :if={@participation_url}
+        id={"#{@id}_register"}
+        url={@participation_url}
+        class="w-full"
+      />
 
-    <div :if={!@ended && current_user_id(@__context__)} class="p-4">
-      <div class={"grid gap-2", "grid-cols-3": !@participation_link, "grid-cols-2": @participation_link}>
-        {#for {answer, text} <- buttons(@participation_link)}
-          <Dropdown
-            id={"rsvp_#{answer}_menu_#{id(@object)}"}
-            position="bottom"
-            no_flip
-            match_trigger_width
-            wrapper_class="w-full"
-            wrapper_opts={["data-role": "rsvp_#{answer}_menu"]}
-            trigger_class={
-              "btn btn-sm w-full phx-click-loading:opacity-60",
-              "border-base-content bg-base-content text-base-100 hover:opacity-90": @my_answer == answer,
-              "btn-outline border-divider": @my_answer != answer
-            }
-            trigger_opts={[
-              "data-role": "rsvp_#{answer}",
-              "aria-pressed": to_string(@my_answer == answer),
-              "phx-click": "Bonfire.Gatherings:rsvp",
-              "phx-target": @myself,
-              "phx-value-answer": answer
-            ]}
-            label={button_label(answer, text, @ask_to_attend && @my_answer != :going, @my_request)}
+      {!-- the right to answer can be taken away after answering (eg. the event's host changes who may attend): the answer still stands, so it is shown rather than why they can't answer --}
+      <Bonfire.Gatherings.Web.EventStatusLive
+        :if={kept_answer(assigns)}
+        state={kept_answer(assigns)}
+        icon={answer_icon(kept_answer(assigns))}
+        title={answer_text(kept_answer(assigns), !!@participation_url)}
+      />
+
+      {#case !@ended && !@participation_url && !kept_answer(assigns) && blocked_text(@blocked)}
+        {#match {icon, title, text}}
+          <Bonfire.Gatherings.Web.EventStatusLive state={@blocked} icon={icon} title={title} text={text} />
+        {#match _}
+      {/case}
+
+      {#if !@ended && @rsvp_enabled && @counts}
+        {#if !current_user_id(@__context__)}
+          <div class={buttons_class(@participation_url)}>
+            {#for {{answer, text}, index} <- Enum.with_index(buttons(!!@participation_url))}
+              <LinkLive
+                to={remote_interaction_url(@object, @__context__)}
+                class={button_class(answer, nil, index, @participation_url)}
+                opts={"data-role": "rsvp_#{answer}"}
+              >{text}</LinkLive>
+            {/for}
+          </div>
+          <p class="type-meta text-muted">{l("Answer from your own account, here or on another instance.")}</p>
+        {#elseif !@editing && standing(@my_request, @my_answer)}
+          <Bonfire.Gatherings.Web.EventStatusLive
+            state={standing(@my_request, @my_answer)}
+            icon={answer_icon(standing(@my_request, @my_answer))}
+            title={answer_text(standing(@my_request, @my_answer), !!@participation_url)}
+            text={if @my_request == :requested, do: l("Waiting for the organiser")}
           >
-            <:trigger>{button_label(answer, text, @ask_to_attend && @my_answer != :going, @my_request)}</:trigger>
+            <button
+              type="button"
+              id={"#{@id}_change"}
+              data-role="rsvp_change"
+              phx-click="Bonfire.Gatherings:rsvp_change"
+              phx-target={@myself}
+              phx-mounted={if @acted, do: JS.focus()}
+              class={EventStatusLive.action_class(), "opaque-on-click"}
+            >{l("Change")}</button>
+            <:below>
+              {#case standing(@my_request, @my_answer)}
+                {#match :requested}
+                  <button
+                    type="button"
+                    id={"#{@id}_withdraw"}
+                    data-role="rsvp_withdraw"
+                    phx-click="Bonfire.Gatherings:rsvp_withdraw"
+                    phx-target={@myself}
+                    class={EventStatusLive.quiet_action_class(), "opaque-on-click"}
+                  >{l("Withdraw request")}</button>
+                {#match :not_going}
+                  <button
+                    type="button"
+                    id={"#{@id}_hide"}
+                    data-role="rsvp_hide"
+                    phx-click="Bonfire.Boundaries.Blocks:hide"
+                    phx-value-id={id(@object)}
+                    class={EventStatusLive.quiet_action_class(), "opaque-on-click"}
+                  >{l("Hide this event")}</button>
+                {#match _}
+              {/case}
+            </:below>
+          </Bonfire.Gatherings.Web.EventStatusLive>
+        {#else}
+          <div class={buttons_class(@participation_url)}>
+            {#for {{answer, text}, index} <- Enum.with_index(buttons(!!@participation_url))}
+              <button
+                type="button"
+                id={"#{@id}_#{answer}"}
+                data-role={"rsvp_#{answer}"}
+                aria-pressed={to_string(chosen(@my_request, @my_answer) == answer)}
+                phx-click="Bonfire.Gatherings:rsvp"
+                phx-target={@myself}
+                phx-value-answer={answer}
+                phx-mounted={if @acted && focused?(chosen(@my_request, @my_answer), answer, index), do: JS.focus()}
+                class={button_class(answer, chosen(@my_request, @my_answer), index, @participation_url), "opaque-on-click"}
+              >{button_label(answer, text, @ask_to_attend && @my_answer != :going, @my_request)}</button>
+            {/for}
+          </div>
+          <p :if={@ask_to_attend && !@participation_url} class="type-meta text-muted">{l("The organiser approves who attends.")}</p>
+        {/if}
+      {/if}
 
-            <li>
-              {#if answer == :not_going}
-                <button
-                  type="button"
-                  data-role="rsvp_hide"
-                  phx-click="Bonfire.Boundaries.Blocks:hide"
-                  phx-value-id={id(@object)}
-                  class="flex py-2 px-3 gap-2"
-                >
-                  <#Icon iconify="ph:eye-slash-duotone" class="size-4.5" />
-                  {l("Hide")}
-                </button>
-              {#else}
-                <button
-                  type="button"
-                  data-role="rsvp_boost"
-                  data-boosted={to_string(!!@my_boost)}
-                  phx-click={if @my_boost, do: "Bonfire.Social.Boosts:undo", else: "Bonfire.Social.Boosts:boost"}
-                  phx-target={@myself}
-                  phx-value-id={id(@object)}
-                  class="flex py-2 px-3 gap-2"
-                >
-                  <#Icon iconify="ph:rocket-launch-fill" class={"size-4.5", "text-success": @my_boost} />
-                  {if @my_boost, do: l("Boosted"), else: l("Boost")}
-                </button>
-              {/if}
-            </li>
-            <li :if={answer != :not_going}>
-              <Bonfire.Gatherings.Web.InviteActionLive
-                object={@object}
-                object_boundary={@object_boundary}
-                in_menu="rsvp_menu"
-                parent_id={"rsvp_#{answer}"}
-              />
-            </li>
-          </Dropdown>
-        {/for}
-      </div>
+      <p :if={!@ended && booking_host(@participation_url)} class="type-meta text-muted">
+        {l("Places are handled on %{host}.", host: booking_host(@participation_url))}
+      </p>
     </div>
 
-    {!-- rounded at the bottom when it is the box's last row, so its background stays inside the box's corners without the box clipping its menus --}
+    {!-- the counts only for who may answer, as before the block also said why others can't --}
     <div
+      :if={(@rsvp_enabled && @counts) || !@ended}
       data-role="rsvp_row"
-      class="flex items-center gap-4 px-4 py-2.5 bg-fill border-b border-divider last:border-b-0 last:rounded-b-box type-caption text-muted"
+      class="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 px-4 py-3 border-t border-divider type-meta leading-6 whitespace-nowrap text-muted"
     >
-      <span :if={!@participation_link} data-role="rsvp_count_going">{count_text(@counts, :going)}</span>
-      <span data-role="rsvp_count_interested">{count_text(@counts, :interested)}</span>
-      <div class="ml-auto flex items-center gap-1">
+      <div :if={@rsvp_enabled && @counts} class="flex gap-1">
+        {#if !@participation_url}
+          <span data-role="rsvp_count_going">{count_text(@counts, :going)}</span>
+          <span aria-hidden="true">·</span>
+        {/if}
+        <span data-role="rsvp_count_interested">{count_text(@counts, :interested)}</span>
+      </div>
+      <div class="flex items-center gap-5">
         <Bonfire.Gatherings.Web.InviteActionLive
           object={@object}
           object_boundary={@object_boundary}
@@ -109,9 +139,10 @@
           parent_id="rsvp_row"
         />
         <Bonfire.Gatherings.Web.AddToCalendarLive
+          :if={!@ended}
           id={"#{@id}_calendar"}
           object={@object}
-          trigger_class="btn btn-ghost btn-xs"
+          trigger_class={EventStatusLive.action_class()}
         />
       </div>
     </div>
@@ -119,12 +150,12 @@
     <div
       :if={@requests_list != nil and @requests_list != []}
       data-role="rsvp_requests"
-      class="px-4 pt-4 flex flex-col gap-2"
+      class="p-4 border-t border-divider flex flex-col gap-2"
     >
-      <span class="type-meta font-medium text-base-content">{l("Asked to attend")}</span>
+      <span class="type-meta text-muted">{l("Asked to attend")}</span>
       {#for %{request: request, person: person} <- @requests_list}
         <div data-role="rsvp_request" class="flex items-center justify-between gap-2 type-meta">
-          <span class="text-muted">{e(person, :profile, :name, nil) || e(person, :character, :username, nil)}</span>
+          <span class="text-base-content">{person_name(person)}</span>
           {!-- Disabled: replaced by the Approve and Decline buttons shared with the notifications, so a request is decided the same way wherever it is listed. Delete once that has settled.
           <div class="flex gap-2">
             <button
@@ -157,23 +188,19 @@
       {/for}
     </div>
 
-    <div
+    <dl
       :if={@answers_list != nil and @answers_list != []}
       data-role="rsvp_list"
-      class="px-4 pt-4 flex flex-col gap-2"
+      class="p-4 border-t border-divider grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 type-meta"
     >
-      {#for {answer, text} <- answers(@participation_link),
+      {#for {answer, text} <- answers(!!@participation_url),
           people = Enum.filter(@answers_list, &(&1.answer == answer)),
           people != []}
-        <div data-role={"rsvp_list_#{answer}"} class="type-meta">
-          <span class="font-medium text-base-content">{text}</span>
-          <ul class="text-muted">
-            {#for %{person: person} <- people}
-              <li>{e(person, :profile, :name, nil) || e(person, :character, :username, nil)}</li>
-            {/for}
-          </ul>
+        <div data-role={"rsvp_list_#{answer}"} class="contents">
+          <dt class="text-muted">{text}</dt>
+          <dd class="min-w-0 break-words text-base-content">{names(people)}</dd>
         </div>
       {/for}
-    </div>
+    </dl>
   </div>
 </div>

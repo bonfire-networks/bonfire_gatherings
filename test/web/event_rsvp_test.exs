@@ -45,7 +45,7 @@ defmodule Bonfire.Gatherings.Web.EventRsvpTest do
     |> wait_async()
   end
 
-  test "answering going, then interested, then not going shows the answer selected and the counts",
+  test "an answer takes the place of the buttons, and Change brings them back to answer again",
        %{event: event} do
     {user, conn} = signed_in()
 
@@ -54,16 +54,21 @@ defmodule Bonfire.Gatherings.Web.EventRsvpTest do
     |> assert_has("[data-role=rsvp_count_going]", text: "0 going")
     |> assert_has("[data-role=rsvp_count_interested]", text: "0 interested")
     |> click_button("[data-role=rsvp_going]", "Going")
+    |> assert_has("[data-role=rsvp_status][data-state=going]", text: "You're going")
+    |> refute_has("[data-role=rsvp_going]")
+    |> refute_has("[data-role=rsvp_interested]")
+    |> assert_has("[data-role=rsvp_count_going]", text: "1 going")
+    |> click_button("[data-role=rsvp_change]", "Change")
+    |> refute_has("[data-role=rsvp_status]")
     |> assert_has("[data-role=rsvp_going][aria-pressed=true]")
     |> assert_has("[data-role=rsvp_interested][aria-pressed=false]")
-    |> assert_has("[data-role=rsvp_count_going]", text: "1 going")
     |> click_button("[data-role=rsvp_interested]", "Interested")
-    |> assert_has("[data-role=rsvp_interested][aria-pressed=true]")
-    |> assert_has("[data-role=rsvp_going][aria-pressed=false]")
+    |> assert_has("[data-role=rsvp_status][data-state=interested]", text: "You're interested")
     |> assert_has("[data-role=rsvp_count_interested]", text: "1 interested")
     |> assert_has("[data-role=rsvp_count_going]", text: "0 going")
+    |> click_button("[data-role=rsvp_change]", "Change")
     |> click_button("[data-role=rsvp_not_going]", "Not going")
-    |> assert_has("[data-role=rsvp_not_going][aria-pressed=true]")
+    |> assert_has("[data-role=rsvp_status][data-state=not_going]", text: "You're not going")
     |> assert_has("[data-role=rsvp_count_going]", text: "0 going")
     |> assert_has("[data-role=rsvp_count_interested]", text: "0 interested")
     |> refute_has("[data-role=rsvp_count_not_going]")
@@ -71,14 +76,14 @@ defmodule Bonfire.Gatherings.Web.EventRsvpTest do
     assert :not_going = RSVPs.my_answer(user, event)
   end
 
-  test "the answer already given is shown selected when the page is opened", %{event: event} do
+  test "the answer already given is shown when the page is opened", %{event: event} do
     {user, conn} = signed_in()
     {:ok, _} = RSVPs.answer(user, event, :interested)
 
     conn
     |> open(event)
-    |> assert_has("[data-role=rsvp_interested][aria-pressed=true]")
-    |> assert_has("[data-role=rsvp_going][aria-pressed=false]")
+    |> assert_has("[data-role=rsvp_status][data-state=interested]", text: "You're interested")
+    |> refute_has("[data-role=rsvp_interested]")
     |> assert_has("[data-role=rsvp_count_interested]", text: "1 interested")
   end
 
@@ -97,11 +102,11 @@ defmodule Bonfire.Gatherings.Web.EventRsvpTest do
     |> assert_has("[data-role=rsvp_not_going]")
     |> assert_has("[data-role=rsvp_count_going]", text: "0 going")
     |> click_button("[data-role=rsvp_going]", "Going")
-    |> assert_has("[data-role=rsvp_going][aria-pressed=true]")
+    |> assert_has("[data-role=rsvp_status][data-state=going]")
     |> assert_has("[data-role=rsvp_count_going]", text: "1 going")
   end
 
-  test "a remote event the viewer may not join (its host takes no answers over ActivityPub) shows no buttons" do
+  test "a remote event the viewer may not join (its host takes no answers over ActivityPub) shows no buttons, and that it can't be answered from here" do
     event = ingest!("invite")
     {_user, conn} = signed_in()
 
@@ -111,9 +116,12 @@ defmodule Bonfire.Gatherings.Web.EventRsvpTest do
     |> refute_has("[data-role=rsvp_going]")
     |> refute_has("[data-role=rsvp_interested]")
     |> refute_has("[data-role=rsvp_not_going]")
+    |> assert_has("[data-role=rsvp_status][data-state=hosted_elsewhere]",
+      text: "You can't answer from here"
+    )
   end
 
-  test "an event nobody may join or ask to join (invite only) shows no block, to someone who can see it" do
+  test "an event nobody may join or ask to join (invite only) says so, with no buttons or counts, to someone who can see it" do
     invite_only = event!(elem(signed_in(), 0), "Old Supper", nil)
 
     # public events carry the grant to ask, which invite only takes away
@@ -129,8 +137,32 @@ defmodule Bonfire.Gatherings.Web.EventRsvpTest do
     conn
     |> open(organiser_event)
     |> assert_has("[data-id=event_preview]", text: "Old Supper")
-    |> refute_has("[data-role=event_rsvp]")
+    |> assert_has("[data-role=rsvp_status][data-state=invite_only]", text: "Invite only")
     |> refute_has("[data-role=rsvp_going]")
+    |> refute_has("[data-role=rsvp_count_going]")
+    |> refute_has("[data-role=rsvp_count_interested]")
+  end
+
+  test "someone going who may no longer join sees their answer, not that the event is invite only", %{
+    event: event
+  } do
+    {user, conn} = signed_in()
+    {:ok, _} = RSVPs.answer(user, event, :going)
+
+    :ok =
+      Bonfire.Boundaries.Dimensions.apply_membership(event, "invite_only",
+        skip_boundary_check: true
+      )
+
+    # what the public boundary itself grants
+    Bonfire.Boundaries.Dimensions.remove_slugs(event, ["on_request"], skip_boundary_check: true)
+    refute Bonfire.Boundaries.can?(user, :join, event)
+
+    conn
+    |> open(event)
+    |> assert_has("[data-role=rsvp_status][data-state=going]", text: "You're going")
+    |> refute_has("[data-role=event_rsvp]", text: "Invite only")
+    |> refute_has("[data-role=rsvp_change]")
   end
 
   test "an event for local people only shows the buttons to a local viewer, and none to someone of another instance" do
@@ -214,7 +246,7 @@ defmodule Bonfire.Gatherings.Web.EventRsvpTest do
         |> open(event)
         |> assert_has("[data-role=rsvp_going]", text: "Ask to attend")
         |> click_button("[data-role=rsvp_going]", "Ask to attend")
-        |> assert_has("[data-role=rsvp_going]", text: "Requested")
+        |> assert_has("[data-role=rsvp_status][data-state=requested]", text: "You asked to attend")
         |> assert_has("[data-role=rsvp_count_going]", text: "0 going")
 
       organiser_answers("Accept", user)
@@ -222,13 +254,13 @@ defmodule Bonfire.Gatherings.Web.EventRsvpTest do
       # the open page hears of the answer
       session
       |> wait_async()
-      |> assert_has("[data-role=rsvp_going][aria-pressed=true]", text: "Going", timeout: 2000)
+      |> assert_has("[data-role=rsvp_status][data-state=going]", timeout: 2000)
       |> assert_has("[data-role=rsvp_count_going]", text: "1 going")
-      |> refute_has("[data-role=rsvp_going]", text: "Requested")
+      |> refute_has("[data-role=rsvp_status][data-state=requested]")
 
       conn
       |> open(event)
-      |> assert_has("[data-role=rsvp_going][aria-pressed=true]", text: "Going")
+      |> assert_has("[data-role=rsvp_status][data-state=going]", text: "You're going")
       |> refute_has("[data-role=rsvp_going]", text: "Ask to attend")
     end
 
@@ -248,15 +280,17 @@ defmodule Bonfire.Gatherings.Web.EventRsvpTest do
         text: "Ask to attend",
         timeout: 2000
       )
+      # the viewer may be typing elsewhere by then, so the button must not take the focus as it appears
+      |> refute_has("[data-role=event_rsvp] [phx-mounted]")
     end
 
-    test "clicking Requested again takes the request back", %{remote_event: event} do
+    test "Withdraw takes the request back", %{remote_event: event} do
       {user, conn} = signed_in()
 
       conn
       |> open(event)
       |> click_button("[data-role=rsvp_going]", "Ask to attend")
-      |> click_button("[data-role=rsvp_going]", "Requested")
+      |> click_button("[data-role=rsvp_withdraw]", "Withdraw")
       |> assert_has("[data-role=rsvp_going]", text: "Ask to attend")
 
       refute RSVPs.requested?(user, event)
@@ -269,7 +303,7 @@ defmodule Bonfire.Gatherings.Web.EventRsvpTest do
       {:ok, ask: event!(organiser, "Ask Supper", "on_request")}
     end
 
-    test "has Ask to attend in place of Going, and Requested once asked", %{ask: ask} do
+    test "has Ask to attend in place of Going, and says so once asked", %{ask: ask} do
       {user, conn} = signed_in()
 
       conn
@@ -277,7 +311,7 @@ defmodule Bonfire.Gatherings.Web.EventRsvpTest do
       |> assert_has("[data-role=rsvp_going]", text: "Ask to attend")
       |> assert_has("[data-role=rsvp_interested]", text: "Interested")
       |> click_button("[data-role=rsvp_going]", "Ask to attend")
-      |> assert_has("[data-role=rsvp_going]", text: "Requested")
+      |> assert_has("[data-role=rsvp_status][data-state=requested]", text: "You asked to attend")
       |> assert_has("[data-role=rsvp_count_going]", text: "0 going")
 
       assert RSVPs.requested?(user, ask)
@@ -286,7 +320,7 @@ defmodule Bonfire.Gatherings.Web.EventRsvpTest do
       # the state is read back when the page is opened again
       conn
       |> open(ask)
-      |> assert_has("[data-role=rsvp_going]", text: "Requested")
+      |> assert_has("[data-role=rsvp_status][data-state=requested]", text: "You asked to attend")
     end
 
     test "interested is answered at once", %{ask: ask} do
@@ -295,12 +329,26 @@ defmodule Bonfire.Gatherings.Web.EventRsvpTest do
       conn
       |> open(ask)
       |> click_button("[data-role=rsvp_interested]", "Interested")
-      |> assert_has("[data-role=rsvp_interested][aria-pressed=true]")
+      |> assert_has("[data-role=rsvp_status][data-state=interested]")
 
       assert :interested = RSVPs.my_answer(user, ask)
     end
 
-    test "interested after asking to attend takes the request back, and the button says so", %{
+    test "Withdraw takes the request back, and the buttons return", %{ask: ask} do
+      {user, conn} = signed_in()
+
+      conn
+      |> open(ask)
+      |> click_button("[data-role=rsvp_going]", "Ask to attend")
+      |> click_button("[data-role=rsvp_withdraw]", "Withdraw")
+      |> refute_has("[data-role=rsvp_status]")
+      |> assert_has("[data-role=rsvp_going]", text: "Ask to attend")
+
+      refute RSVPs.requested?(user, ask)
+      assert nil == RSVPs.my_answer(user, ask)
+    end
+
+    test "Change while the request waits switches to another answer, which takes the request back", %{
       ask: ask
     } do
       {user, conn} = signed_in()
@@ -308,13 +356,45 @@ defmodule Bonfire.Gatherings.Web.EventRsvpTest do
       conn
       |> open(ask)
       |> click_button("[data-role=rsvp_going]", "Ask to attend")
-      |> assert_has("[data-role=rsvp_going]", text: "Requested")
+      |> click_button("[data-role=rsvp_change]", "Change")
+      |> assert_has("[data-role=rsvp_going][aria-pressed=true]", text: "Requested")
       |> click_button("[data-role=rsvp_interested]", "Interested")
-      |> assert_has("[data-role=rsvp_interested][aria-pressed=true]")
-      |> assert_has("[data-role=rsvp_going]", text: "Ask to attend")
-      |> refute_has("[data-role=rsvp_going]", text: "Requested")
+      |> assert_has("[data-role=rsvp_status][data-state=interested]", text: "You're interested")
 
       refute RSVPs.requested?(user, ask)
+      assert :interested = RSVPs.my_answer(user, ask)
+    end
+
+    test "Withdraw on a page left open while the organiser approved says so, and the person is going", %{
+      organiser: organiser,
+      ask: ask
+    } do
+      {user, conn} = signed_in()
+
+      session = conn |> open(ask) |> click_button("[data-role=rsvp_going]", "Ask to attend")
+
+      {:ok, [%{request: request}]} = RSVPs.list_requests_for_organiser(organiser, ask)
+      {:ok, _} = RSVPs.accept_request(organiser, request)
+
+      session
+      |> click_button("[data-role=rsvp_withdraw]", "Withdraw")
+      |> assert_has("[data-role=rsvp_status][data-state=going]", text: "You're going")
+      |> assert_has("[role=alert]", text: "already approved your request")
+
+      assert :going = RSVPs.my_answer(user, ask)
+    end
+
+    test "clicking Requested after Change keeps the request", %{ask: ask} do
+      {user, conn} = signed_in()
+
+      conn
+      |> open(ask)
+      |> click_button("[data-role=rsvp_going]", "Ask to attend")
+      |> click_button("[data-role=rsvp_change]", "Change")
+      |> click_button("[data-role=rsvp_going]", "Requested")
+      |> assert_has("[data-role=rsvp_status][data-state=requested]", text: "You asked to attend")
+
+      assert RSVPs.requested?(user, ask)
     end
 
     test "the organiser accepts a request from the list of who answered, which makes the person going",
@@ -415,8 +495,11 @@ defmodule Bonfire.Gatherings.Web.EventRsvpTest do
     end
   end
 
-  for membership <- ["invite_only", "local:members"] do
-    test "a guest sees no answer buttons on a #{membership} event", %{organiser: organiser} do
+  for {membership, reason} <- [
+        {"invite_only", "Invite only"},
+        {"local:members", "Local members only"}
+      ] do
+    test "a guest sees why, and no answer buttons, on a #{membership} event", %{organiser: organiser} do
       closed = event!(organiser, "Closed Supper", nil)
 
       # public events carry the grant to ask, which a membership applied over them replaces
@@ -430,6 +513,7 @@ defmodule Bonfire.Gatherings.Web.EventRsvpTest do
       |> refute_has("a[data-role=rsvp_going]")
       |> refute_has("a[data-role=rsvp_interested]")
       |> refute_has("a[data-role=rsvp_not_going]")
+      |> assert_has("[data-role=rsvp_status]", text: unquote(reason))
     end
   end
 
@@ -466,7 +550,7 @@ defmodule Bonfire.Gatherings.Web.EventRsvpTest do
       |> assert_has("[data-id=event_preview]", text: "Guest List Supper")
       |> refute_has("[data-role=rsvp_going]", text: "Ask to attend")
       |> refute_has("[data-role=rsvp_going]")
-      |> refute_has("[data-role=event_rsvp]")
+      |> assert_has("[data-role=rsvp_status][data-state=invite_only]", text: "Invite only")
     end
 
     test "invite only shows a guest no remote interaction links", %{organiser: organiser} do
@@ -643,75 +727,29 @@ defmodule Bonfire.Gatherings.Web.EventRsvpTest do
     |> refute_has("[data-role=rsvp_list_going]", text: interested.profile.name)
   end
 
-  # whether a dropdown is open is client state (the `Tooltip` hook opens it on the trigger's click), so what a server-side test can check is that the answer button is the dropdown's own trigger: one click saves the answer and opens the menu, and there is no separate caret
-  test "each answer button is its dropdown's trigger, and its click saves the answer",
+  test "the answer buttons open no menu, and Boost is only on the activity's own button",
        %{event: event} do
+    {_user, conn} = signed_in()
+
+    conn
+    |> open(event)
+    |> assert_has("[data-role=event_rsvp] button[data-role=rsvp_going]", count: 1)
+    |> refute_has("[data-role=event_rsvp] button.tooltip-button[data-role^=rsvp_]")
+    |> refute_has("[data-role=event_rsvp] [phx-click^='Bonfire.Social.Boosts']")
+    |> assert_has("[data-role=boost_enabled]")
+  end
+
+  test "Hide is offered once the viewer is not going, and hides the event", %{event: event} do
     {user, conn} = signed_in()
 
     conn
     |> open(event)
-    |> assert_has("[data-role=rsvp_going_menu] button.tooltip-button", count: 1)
-    |> assert_has("[data-role=rsvp_interested_menu] button.tooltip-button", count: 1)
-    |> assert_has("[data-role=rsvp_not_going_menu] button.tooltip-button", count: 1)
-    |> assert_has(
-      "[data-role=rsvp_going_menu] button.tooltip-button[data-role=rsvp_going][phx-click='Bonfire.Gatherings:rsvp']",
-      text: "Going"
-    )
-    |> assert_has(
-      "[data-role=rsvp_not_going_menu] button.tooltip-button[data-role=rsvp_not_going][phx-click='Bonfire.Gatherings:rsvp']",
-      text: "Not going"
-    )
-    |> refute_has("[data-role=rsvp_caret]")
+    |> refute_has("[data-role=rsvp_hide]")
     |> click_button("[data-role=rsvp_going]", "Going")
-
-    assert :going = RSVPs.my_answer(user, event)
-  end
-
-  test "Boost in the dropdown shows the boosted state afterwards, as the activity's boost button does, and boosting again is not offered",
-       %{event: event} do
-    {user, conn} = signed_in()
-
-    conn
-    |> open(event)
-    |> assert_has("[data-role=rsvp_going_menu] [data-role=rsvp_boost][data-boosted=false]")
-    |> click_button("[data-role=rsvp_going_menu] [data-role=rsvp_boost]", "Boost")
-    |> assert_has("[data-role=rsvp_going_menu] [data-role=rsvp_boost][data-boosted=true]",
-      text: "Boosted"
-    )
-    |> assert_has("[data-role=rsvp_interested_menu] [data-role=rsvp_boost][data-boosted=true]",
-      text: "Boosted"
-    )
-    |> refute_has("[role=alert]", text: "already boosted")
-
-    assert Bonfire.Social.Boosts.boosted?(user, event)
-
-    # a page opened after boosting starts in the boosted state
-    conn
-    |> open(event)
-    |> assert_has("[data-role=rsvp_going_menu] [data-role=rsvp_boost][data-boosted=true]",
-      text: "Boosted"
-    )
-  end
-
-  test "going and interested have Boost in their dropdown, which boosts the event; not going has Hide, which hides it",
-       %{event: event} do
-    {user, conn} = signed_in()
-
-    conn
-    |> open(event)
-    |> assert_has("[data-role=rsvp_going_menu] [data-role=rsvp_boost]", text: "Boost")
-    |> assert_has("[data-role=rsvp_interested_menu] [data-role=rsvp_boost]", text: "Boost")
-    |> refute_has("[data-role=rsvp_not_going_menu] [data-role=rsvp_boost]")
-    |> refute_has("[data-role=rsvp_going_menu] [data-role=rsvp_hide]")
-    |> assert_has("[data-role=rsvp_not_going_menu] [data-role=rsvp_hide]", text: "Hide")
-    |> click_button("[data-role=rsvp_going_menu] [data-role=rsvp_boost]", "Boost")
-
-    assert Bonfire.Social.Boosts.boosted?(user, event)
-    refute Bonfire.Boundaries.Blocks.is_blocked?(event, :hide, current_user: user)
-
-    conn
-    |> open(event)
-    |> click_button("[data-role=rsvp_not_going_menu] [data-role=rsvp_hide]", "Hide")
+    |> refute_has("[data-role=rsvp_hide]")
+    |> click_button("[data-role=rsvp_change]", "Change")
+    |> click_button("[data-role=rsvp_not_going]", "Not going")
+    |> click_button("[data-role=rsvp_hide]", "Hide this event")
 
     assert Bonfire.Boundaries.Blocks.is_blocked?(event, :hide, current_user: user)
   end
@@ -751,7 +789,8 @@ defmodule Bonfire.Gatherings.Web.EventRsvpTest do
 
         conn
         |> open(event)
-        |> assert_has("[data-role=rsvp_past_answer]", text: unquote(text))
+        |> assert_has("[data-role=rsvp_status][data-state=ended]", text: unquote(text))
+        |> refute_has("[data-role=add_to_calendar]")
         |> assert_has("[data-role=rsvp_count_interested]")
         |> refute_answer_buttons()
       end
@@ -764,7 +803,8 @@ defmodule Bonfire.Gatherings.Web.EventRsvpTest do
       conn
       |> open(event)
       |> assert_has("[data-role=rsvp_count_interested]")
-      |> refute_has("[data-role=rsvp_past_answer]")
+      |> assert_has("[data-role=rsvp_status][data-state=ended]", text: "This event has ended")
+      |> refute_has("[data-role=rsvp_status]", text: "You")
       |> refute_answer_buttons()
     end
 
@@ -783,7 +823,7 @@ defmodule Bonfire.Gatherings.Web.EventRsvpTest do
       conn
       |> open(event)
       |> assert_has("[data-role=rsvp_going]", text: "Going")
-      |> refute_has("[data-role=rsvp_past_answer]")
+      |> refute_has("[data-role=rsvp_status]")
     end
 
     test "shows no invite menu", %{event: event} do

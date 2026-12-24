@@ -1,5 +1,5 @@
 defmodule Bonfire.Gatherings.Web.ParticipationLinkRsvpTest do
-  @moduledoc "An event with a participation link (where its organiser takes bookings) keeps the RSVP box on its page, without Going: people go on the organiser's site, and here say Interested or Not interested, which keeps its Hide option."
+  @moduledoc "An event with a participation link (where its organiser takes bookings) keeps the RSVP box on its page, without Going: people go on the organiser's site, and here say Interested or Not interested, which offers Hide."
   use Bonfire.Gatherings.ConnCase, async: false
   import PhoenixTest
 
@@ -69,7 +69,8 @@ defmodule Bonfire.Gatherings.Web.ParticipationLinkRsvpTest do
 
     conn
     |> open(event)
-    |> assert_has("[data-role=event_register]", text: "Register on their site")
+    |> assert_has("[data-role=event_rsvp] [data-role=event_register]", text: "Register on their site")
+    |> assert_has("[data-role=event_rsvp]", text: "Places are handled on tickets.example.local")
     |> assert_has("[data-role=rsvp_interested]", text: "Interested")
     |> assert_has("[data-role=rsvp_not_going]", text: "Not interested")
     |> refute_has("[data-role=rsvp_going]")
@@ -118,7 +119,7 @@ defmodule Bonfire.Gatherings.Web.ParticipationLinkRsvpTest do
     |> open(event)
     |> assert_has("[data-role=rsvp_count_interested]", text: "0 interested")
     |> click_button("[data-role=rsvp_interested]", "Interested")
-    |> assert_has("[data-role=rsvp_interested][aria-pressed=true]")
+    |> assert_has("[data-role=rsvp_status][data-state=interested]")
     |> assert_has("[data-role=rsvp_count_interested]", text: "1 interested")
   end
 
@@ -134,7 +135,7 @@ defmodule Bonfire.Gatherings.Web.ParticipationLinkRsvpTest do
     |> assert_has("*", text: "Nutcracker Dance Workshop")
     |> open(event)
     |> click_button("[data-role=rsvp_not_going]", "Not interested")
-    |> assert_has("[data-role=rsvp_not_going][aria-pressed=true]")
+    |> assert_has("[data-role=rsvp_status][data-state=not_going]", text: "You're not interested")
     |> click_button("[data-role=rsvp_hide]", "Hide")
     |> visit("/events")
     |> wait_async()

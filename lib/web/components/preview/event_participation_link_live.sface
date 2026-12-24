@@ -1,0 +1,11 @@
+<a
+  id={@id}
+  data-role="event_register"
+  href={@url}
+  target="_blank"
+  rel="noopener nofollow"
+  class={"btn border-base-content bg-base-content text-base-100 hover:opacity-90", @class}
+>
+  <#Icon :if={!EventLive.event_page_link?(@url)} iconify="ph:ticket" class="size-4" />
+  {EventLive.participation_label(@url)}
+</a>
