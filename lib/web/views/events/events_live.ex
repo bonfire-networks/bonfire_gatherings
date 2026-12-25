@@ -2,7 +2,7 @@ defmodule Bonfire.Gatherings.Web.EventsLive do
   @moduledoc """
   The `/events` page: upcoming events (not yet ended, earliest start first, `Bonfire.Gatherings.Events.list_upcoming/1`), shown with their cards (`Bonfire.Gatherings.Web.Preview.EventLive`), a page at a time. `/events/category/:category_ref` lists those tagged with a topic.
 
-  Signed-in viewers can browse the outboxes they follow at `/events/following`. The `/events/my` list is limited to events they organise or have marked Going or Interested. The calendar subscription still uses the original social feed.
+  Signed-in viewers can browse the outboxes they follow at `/events/following`. The `/events/my` list is limited to events they organise or have marked Going or Interested. New My events calendar subscriptions use that same list. Existing social feed subscriptions keep their original scope.
   """
   use Bonfire.UI.Common.Web, :surface_live_view
 
@@ -82,26 +82,32 @@ defmodule Bonfire.Gatherings.Web.EventsLive do
      )}
   end
 
-  # the controls that cannot change a list of events: replies (the events are not replies to anything listed), group activities, and the rows for the types of object, activity and media (everything listed is an event).
-  @hidden_filters [:replies, :group_activity, :object_types, :activity_types, :media_types]
+  # the controls not offered for a list of events: replies and the types of object, activity and media cannot change it, group activities are not offered, and boosts are always included so their switch is hidden
+  @hidden_filters [
+    :replies,
+    :boosts,
+    :group_activity,
+    :object_types,
+    :activity_types,
+    :media_types
+  ]
 
   @doc "The props of the customize-feed widget (`Bonfire.UI.Social.WidgetCustomizeFeedLive`), as the sidebar and the inline panel of the tile and map views both render it: the list's own order and what the viewer applied, with no `event_target`, so the page itself receives what it sends. `calendar?` when the calendar is above it (the sidebar), which takes the Happening row's place."
   def customize_props(time, feed_name, filters, map? \\ false, calendar? \\ false) do
     feed_name = event_feed(feed_name)
-    hidden = if feed_name == :my_events, do: [:boosts | @hidden_filters], else: @hidden_filters
 
     [
       id: "events_feed_preferences",
       feed_name: if(feed_name == :custom, do: :events, else: feed_name),
       feed_filters: editor_filters(time, filters, map?),
-      # what "More filters" counts changes from: the list's own filters with nothing applied (Nearby, the only default the page adds, is above it)
+      # what "Filters" counts changes from: the list's own filters with nothing applied (Nearby, the only default the page adds, is above it)
       default_filters: editor_filters(time, %{}, map?),
       # a saved feed would not keep the page's own query
       can_save: false,
       # the markers of a map have no order, so no sort row there
-      hide_filters: if(map?, do: [:sort_by | hidden], else: hidden),
-      # when and where are what people narrow events by: shown above "More filters"
-      # Happening moves into "More filters" where the sidebar's calendar (`WidgetEventsCalendarLive`) picks days; the tile and map views have no calendar, so they keep the row
+      hide_filters: if(map?, do: [:sort_by | @hidden_filters], else: @hidden_filters),
+      # when and where are what people narrow events by: shown above "Filters"
+      # Happening moves into "Filters" where the sidebar's calendar (`WidgetEventsCalendarLive`) picks days; the tile and map views have no calendar, so they keep the row
       top_sections: if(calendar?, do: [:nearby], else: [:happening, :nearby])
     ]
   end
@@ -240,7 +246,7 @@ defmodule Bonfire.Gatherings.Web.EventsLive do
   end
 
   @doc """
-  The events' places as map markers (`Bonfire.Geolocate.MapLive` takes them), one per event with a place that has coordinates; each popup is its name, place and a link to it, as HTML, escaped (names come from anyone).
+  The events' places as map markers (`Bonfire.Geolocate.MapLive` takes them), one per event with a place that has coordinates; each popup is its name, place and a link to it, as `{:safe, html}`: the event's name is HTML, sanitised when it was stored, and the place's name is text, escaped here (names come from anyone).
   """
   def map_markers(events, exclude_category_id \\ nil) do
     for event <- events,
@@ -256,8 +262,9 @@ defmodule Bonfire.Gatherings.Web.EventsLive do
         lat: lat,
         long: long,
         name:
-          "<a href=\"#{esc.(path(event))}\"><strong>#{EventLive.name(event) || esc.(l("Untitled event"))}</strong></a>" <>
-            if(place = EventLive.place(event), do: "<br>#{esc.(place)}", else: "")
+          {:safe,
+           "<a href=\"#{esc.(path(event))}\"><strong>#{EventLive.name(event) || esc.(l("Untitled event"))}</strong></a>" <>
+             if(place = EventLive.place(event), do: "<br>#{esc.(place)}", else: "")}
       }
       |> Map.merge(topic_pin(event, exclude_category_id))
     end
@@ -459,6 +466,12 @@ defmodule Bonfire.Gatherings.Web.EventsLive do
   defp day_of(event),
     do: Bonfire.Common.DatesTimes.format_day(EventLive.starts(event)) || l("Date unknown")
 
+  @doc "An event's start day (where it happens, as its day heading) as `YYYY-MM-DD`, else nil. The list's day groups carry it so the calendar can scroll to one; the calendar's days are in the viewer's zone, so near midnight an event elsewhere may not match."
+  def day_date(event) do
+    with %{local: local} <- EventLive.starts(event),
+         do: local |> DateTime.to_date() |> Date.to_iso8601()
+  end
+
   @doc "Today, Tomorrow or Yesterday for an event's start day, else nil."
   def day_word(event), do: Bonfire.Common.DatesTimes.relative_day(EventLive.starts(event))
 
@@ -570,7 +583,7 @@ defmodule Bonfire.Gatherings.Web.EventsLive do
     end
   end
 
-  # the switches of the customize-feed widget (Boosts and Group activities, `@hidden_filters`)
+  # the content switches of the customize-feed widget, none of which this page shows at present (`@hidden_filters`)
   def handle_event("set_filter_overrides", %{"key" => key, "on" => on}, socket)
       when on in ["true", "false"] do
     feeds_handler = maybe_module(Bonfire.Social.Feeds.LiveHandler)

@@ -9,9 +9,9 @@
       wrapper_opts={["data-role": "add_to_calendar"]}
     >
       <:trigger>
-        <#Icon iconify="ph:calendar-blank" class="size-4" />
+        <#Icon iconify="ph:calendar-blank" class="size-4.5 text-muted" />
         {l("Add to calendar")}
-        <#Icon iconify="ph:caret-down-bold" class="size-3" />
+        <#Icon iconify="ph:caret-down-bold" class="size-3 text-muted" />
       </:trigger>
 
       <CalendarMenuItemsLive id={@id} entries={entries(links, Calendar.menu_providers(@__context__))} />

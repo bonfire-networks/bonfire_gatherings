@@ -170,32 +170,26 @@
       {/case}
     </div>
 
-    <div class="flex flex-wrap items-center gap-2">
-      {#case participation_url(@object)}
-        {#match nil}
-        {#match url}
-          {!-- the organiser takes bookings on their own site, so the box below has no "Going"; it also holds the calendar menu --}
-          <a
-            data-role="event_register"
-            href={url}
-            target="_blank"
-            rel="noopener nofollow"
-            class="btn btn-sm border-base-content bg-base-content text-base-100 hover:opacity-90"
-          >
-            <#Icon :if={!event_page_link?(url)} iconify="ph:ticket" class="size-4" />
-            {participation_label(url)}
-          </a>
-      {/case}
-    </div>
+    <Bonfire.Gatherings.Web.EventParticipationLinkLive
+      :if={made_from_link?(@object) && participation_url(@object)}
+      id={deterministic_dom_id(
+        Bonfire.Gatherings.Web.EventParticipationLinkLive,
+        id(@object),
+        "register",
+        @parent_id
+      )}
+      url={participation_url(@object)}
+      class="btn-sm self-start"
+    />
 
-    {!-- the answer buttons and counts, loaded with the page (`Bonfire.Gatherings.LiveHandler.update_many/2`); the block only on a local event, or a remote one whose host takes answers --}
+    {!-- the answer buttons and counts, loaded with the page (`Bonfire.Gatherings.LiveHandler.update_many/2`). It also holds the link to book on the organiser's site --}
     {!-- no box for an event made from a link in a post: people answer on the page's own site --}
     <Bonfire.Gatherings.Web.EventRSVPLive
       :if={!made_from_link?(@object)}
       id={deterministic_dom_id(Bonfire.Gatherings.Web.EventRSVPLive, id(@object), "rsvp", @parent_id)}
       object={@object}
       object_boundary={@object_boundary}
-      participation_link={!is_nil(participation_url(@object))}
+      participation_url={participation_url(@object)}
       viewing_main_object
     />
 

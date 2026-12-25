@@ -20,75 +20,30 @@ defmodule Bonfire.Gatherings.LiveHandler do
   # from the event page's RSVP block (`Bonfire.Gatherings.Web.EventRSVPLive`, a stateful component, so the socket is its own)
   def handle_event("rsvp", %{"answer" => answer}, socket) when is_map_key(@answers, answer) do
     current_user = current_user_required!(socket)
-    event = e(assigns(socket), :object, nil)
+    event = event_to_answer(socket)
 
-    event = repo().maybe_preload(event, [:time_span, created: [creator: [character: :peered]]])
-
-    remote? = not Bonfire.Social.is_local?(event)
-
-    # clicking Requested again takes back a request sent to another instance, as clicking it on a follow button does
-    result =
-      if remote? and answer == "going" and e(assigns(socket), :my_request, nil) == :requested,
-        do: RSVPs.withdraw_request(current_user, event),
-        else: RSVPs.answer(current_user, event, Map.fetch!(@answers, answer))
-
-    case result do
-      # going, on an event people ask to attend: sent to the organiser, whose decision records the answer
-      {:ok, :requested} ->
-        socket = assign(socket, my_request: :requested)
-        Bonfire.UI.Common.listen_for_request_answers([socket], :my_request)
-        {:noreply, socket}
-
-      {:ok, _answer} ->
-        {:noreply,
-         socket
-         |> assign(
-           # a recorded answer leaves no request pending
-           my_request: false,
-           my_answer: RSVPs.my_answer(current_user, event),
-           counts: RSVPs.counts(event),
-           answers_list:
-             if(e(assigns(socket), :answers_list, nil), do: organiser_list(current_user, event))
-         )}
-
-      # a page left open past the event's end: expected, so nothing is logged
-      {:error, :event_ended} ->
-        {:noreply, assign_error(socket, error_text(:event_ended))}
-
-      {:error, message} when is_binary(message) ->
-        {:noreply, assign_error(socket, message)}
-
-      other ->
-        error(other, "Could not save the answer")
-        {:noreply, assign_error(socket, l("Could not save your answer"))}
-    end
+    # answering interested or not going while a request is pending takes it back, here and at the event's host
+    RSVPs.answer(current_user, event, Map.fetch!(@answers, answer))
+    |> after_answer(socket, current_user, event)
   end
 
-  # Disabled: the list of requests on the event's page decides them with `Bonfire.UI.Social.Activity.JoinRequestActionsLive` (event `Bonfire.Social.Requests:review`), so nothing sends this any more. Delete once that has settled.
-  # def handle_event("rsvp_decide", %{"request_id" => request_id, "decision" => decision}, socket)
-  #     when decision in ["accept", "decline"] do
-  #   current_user = current_user_required!(socket)
-  #   event = e(assigns(socket), :object, nil)
-  #
-  #   with {:ok, requests} <- RSVPs.list_requests_for_organiser(current_user, event),
-  #        %{request: request} <- Enum.find(requests, &(&1.request.id == request_id)),
-  #        {:ok, _} <-
-  #          if(decision == "accept",
-  #            do: RSVPs.accept_request(current_user, request),
-  #            else: RSVPs.decline_request(current_user, request)
-  #          ) do
-  #     {:noreply,
-  #      assign(socket,
-  #        counts: RSVPs.counts(event),
-  #        answers_list: organiser_list(current_user, event),
-  #        requests_list: requests_list(current_user, event)
-  #      )}
-  #   else
-  #     other ->
-  #       error(other, "Could not decide the request")
-  #       {:noreply, assign_error(socket, l("Could not save your decision"))}
-  #   end
-  # end
+  def handle_event("rsvp_withdraw", _params, socket) do
+    current_user = current_user_required!(socket)
+    event = event_to_answer(socket)
+
+    # only a request sent to another instance has to be withdrawn there too
+    result =
+      RSVPs.withdraw_request(current_user, event,
+        skip_federation: Bonfire.Social.is_local?(event)
+      )
+
+    result
+    |> after_answer(socket, current_user, event)
+    |> maybe_say_approved(result)
+  end
+
+  def handle_event("rsvp_change", _params, socket),
+    do: {:noreply, assign(socket, editing: true, acted: true)}
 
   # from the invite picker (`Bonfire.Gatherings.Web.InvitePickerLive`): the people picked, and the members of the circles picked (only those the inviter may see), each invited with `RSVPs.invite/4`, which refuses where the inviter may not
   def handle_event("invite", %{"event" => event_id} = params, socket) do
@@ -273,7 +228,6 @@ defmodule Bonfire.Gatherings.LiveHandler do
       object_boundary: e(assigns, :object_boundary, nil),
       viewing_main_object: e(assigns, :viewing_main_object, false),
       previous_my_answer: e(assigns, :my_answer, nil),
-      previous_my_boost: e(assigns, :my_boost, nil),
       previous_my_request: e(assigns, :my_request, nil),
       previous_counts: e(assigns, :counts, nil)
     }
@@ -292,14 +246,6 @@ defmodule Bonfire.Gatherings.LiveHandler do
     counts = RSVPs.counts(Enum.map(components, & &1.object))
     requested = RSVPs.requested_ids(current_user, ids)
 
-    # the same lookup as the boost button's own batch preload
-    my_boosts =
-      if current_user,
-        do:
-          Bonfire.Social.Boosts.get!(current_user, ids, preload: false, skip_boundary_check: true)
-          |> Map.new(fn boost -> {e(boost, :edge, :object_id, nil), true} end),
-        else: %{}
-
     Map.new(components, fn component ->
       # the creator's character and peered are what `is_local?` reads, and the time span what `Events.ended?/2` does
       object =
@@ -313,10 +259,14 @@ defmodule Bonfire.Gatherings.LiveHandler do
       # an event that the viewer may not join but may ask to
       ask_to_attend? = not may_join? and may?(current_user, :request, object, component)
 
+      # only needed for someone who may neither join nor ask
+      membership =
+        if not (may_join? or ask_to_attend?), do: event_membership_slug(object, component)
+
       # a guest holds no verb, so what a person on another instance could do is read from the membership the event was given: open takes a join and on request takes a request, while for local members only and invite only the host would refuse
-      remote_may_attend? =
-        is_nil(current_user) and
-          event_membership_slug(object, component) in ["open", "on_request"]
+      remote_may_attend? = is_nil(current_user) and membership in ["open", "on_request"]
+
+      rsvp_enabled? = may_join? or ask_to_attend? or remote_may_attend?
 
       organiser? =
         component.viewing_main_object && current_user &&
@@ -324,7 +274,8 @@ defmodule Bonfire.Gatherings.LiveHandler do
 
       {component.component_id,
        %{
-         rsvp_enabled: may_join? or ask_to_attend? or remote_may_attend?,
+         rsvp_enabled: rsvp_enabled?,
+         blocked: if(!rsvp_enabled?, do: blocked_reason(object, membership)),
          ask_to_attend: ask_to_attend?,
          ended: Events.ended?(object),
          # `:requested`, as `listen_for_request_answers/2` reads it
@@ -336,12 +287,21 @@ defmodule Bonfire.Gatherings.LiveHandler do
              else: false
            ),
          my_answer: Map.get(my_answers, component.object_id) || component.previous_my_answer,
-         my_boost: Map.get(my_boosts, component.object_id) || component.previous_my_boost,
          counts: Map.get(counts, component.object_id) || component.previous_counts,
          answers_list: if(organiser?, do: organiser_list(current_user, object)),
          requests_list: if(organiser?, do: requests_list(current_user, object))
        }}
     end)
+  end
+
+  # nil when something else stops them (eg. the organiser blocked them)
+  defp blocked_reason(object, membership) do
+    cond do
+      not Bonfire.Social.is_local?(object) -> :hosted_elsewhere
+      membership == "invite_only" -> :invite_only
+      membership == "local:members" -> :local_members
+      true -> nil
+    end
   end
 
   # whether the viewer holds the verb on the event: read from the boundary the page already loaded, else asked of the event
@@ -370,9 +330,65 @@ defmodule Bonfire.Gatherings.LiveHandler do
 
     assign(socket,
       my_request: false,
+      # not the viewer's doing, so it must not take the focus from where they are typing
+      acted: false,
       my_answer: RSVPs.my_answer(current_user, event),
       counts: RSVPs.counts(event)
     )
+  end
+
+  # nothing was pending any more, on a page left open while the organiser approved the request
+  defp maybe_say_approved({:noreply, socket} = reply, {:ok, nil}) do
+    if e(assigns(socket), :my_answer, nil) == :going,
+      do:
+        assign_flash(
+          reply,
+          :info,
+          l("The organiser had already approved your request, so you're going.")
+        ),
+      else: reply
+  end
+
+  defp maybe_say_approved(reply, _result), do: reply
+
+  defp event_to_answer(socket) do
+    e(assigns(socket), :object, nil)
+    |> repo().maybe_preload([:time_span, created: [creator: [character: :peered]]])
+  end
+
+  defp after_answer(result, socket, current_user, event) do
+    case result do
+      # going, on an event people ask to attend: sent to the organiser, whose decision records the answer
+      {:ok, :requested} ->
+        socket = assign(socket, my_request: :requested, editing: false, acted: true)
+        Bonfire.UI.Common.listen_for_request_answers([socket], :my_request)
+        {:noreply, socket}
+
+      {:ok, _answer} ->
+        {:noreply,
+         socket
+         |> assign(
+           # a recorded answer leaves no request pending
+           my_request: false,
+           editing: false,
+           acted: true,
+           my_answer: RSVPs.my_answer(current_user, event),
+           counts: RSVPs.counts(event),
+           answers_list:
+             if(e(assigns(socket), :answers_list, nil), do: organiser_list(current_user, event))
+         )}
+
+      # a page left open past the event's end: expected, so nothing is logged
+      {:error, :event_ended} ->
+        {:noreply, assign_error(socket, error_text(:event_ended))}
+
+      {:error, message} when is_binary(message) ->
+        {:noreply, assign_error(socket, message)}
+
+      other ->
+        error(other, "Could not save the answer")
+        {:noreply, assign_error(socket, l("Could not save your answer"))}
+    end
   end
 
   defp requests_list(user, event) do

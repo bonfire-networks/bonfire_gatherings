@@ -1,12 +1,15 @@
 defmodule Bonfire.Gatherings.Web.EventRSVPLive do
-  @moduledoc "The answer block on an event's own page: going, interested and not going buttons (for a signed-in viewer, on a local event or a remote one whose host takes answers), the counts of going and interested (for everyone), and for the organiser the list of who answered what. Loaded for all the blocks of a page at once by `Bonfire.Gatherings.LiveHandler.update_many/2`, as a like's state is."
+  @moduledoc "The answer block on an event's own page: the buttons, the viewer's answer, or why they can't answer; the counts; and for the organiser, who answered what. Loaded in one batch for all the blocks of a page by `Bonfire.Gatherings.LiveHandler.update_many/2`."
   use Bonfire.UI.Common.Web, :stateful_component
+
+  alias Bonfire.Gatherings.Web.EventStatusLive
+  alias Bonfire.Gatherings.Web.Preview.EventLive
 
   prop object, :any, required: true
   prop viewing_main_object, :boolean, default: false
 
-  # the event sends people to its organiser's site to go (see `buttons/1`)
-  prop participation_link, :boolean, default: false
+  # where the event's organiser takes bookings: people go there (see `buttons/1`)
+  prop participation_url, :string, default: nil
 
   # what the viewer may do with the event, as loaded with the page: whether they may join a remote one is read from it
   prop object_boundary, :any, default: nil
@@ -14,12 +17,19 @@ defmodule Bonfire.Gatherings.Web.EventRSVPLive do
   # the viewer's answer: `:going`, `:interested`, `:not_going` or nil
   prop my_answer, :any, default: nil
 
-  # whether the viewer boosted the event: set by the boost handler (`Bonfire.Social.Boosts.LiveHandler`) when the Boost entry is clicked, whose event this component receives
-  prop my_boost, :any, default: nil
   # `%{going: n, interested: n}`, nil until loaded
   prop counts, :any, default: nil
   # `[%{answer:, person:}]`, only for the organiser
   prop answers_list, :any, default: nil
+
+  # why the viewer may not answer (see `blocked_text/1`), nil when they may or the reason isn't known
+  prop blocked, :any, default: nil
+
+  # the viewer clicked Change, so the buttons are back until they answer
+  data editing, :boolean, default: false
+
+  # a click here replaces the button clicked, so its replacement takes the focus; opening the page must not
+  data acted, :boolean, default: false
 
   # nil until loaded; whether the viewer may join the event (its membership grants that, and for a remote one only when its host takes answers over ActivityPub)
   prop rsvp_enabled, :any, default: nil
@@ -81,9 +91,9 @@ defmodule Bonfire.Gatherings.Web.EventRSVPLive do
   defp after_decision(socket, _decision), do: socket
 
   @doc """
-  The buttons: the answer and its label. Each is the trigger of a dropdown: Boost for going and interested, Hide for not going.
+  The buttons: the answer and its label. A click only answers; the answer then takes the place of the buttons (`Bonfire.Gatherings.Web.EventStatusLive`).
 
-  For an event with a participation link (`participation_link?`), people go on the organiser's site, so there is no going button, and not going reads "Not interested", with its Hide option. Limitation: an answer of going given before the event had a link stays stored and listed (see `answers/1`), only it can't be given any more here.
+  For an event with a participation link (`participation_link?`), people go on the organiser's site, so there is no going button, and not going reads "Not interested". Limitation: an answer of going given before the event had a link stays stored and listed (see `answers/1`), only it can't be given any more here.
   """
   def buttons(participation_link? \\ false)
 
@@ -111,16 +121,100 @@ defmodule Bonfire.Gatherings.Web.EventRSVPLive do
     )
   end
 
-  @doc "What a button says: going is \"Ask to attend\" where the viewer may only ask (and is not going yet, which the caller says), and \"Requested\" (`my_request: :requested`) once they have."
+  @doc "What a button says: going is \"Ask to attend\" where the viewer may only ask (and is not going yet, which the caller says), and \"Requested\" (`my_request: :requested`) while the organiser has not decided."
   def button_label(:going, _text, _ask_to_attend, :requested), do: l("Requested")
   def button_label(:going, _text, true, _my_request), do: l("Ask to attend")
   def button_label(_answer, text, _ask_to_attend, _my_request), do: text
 
-  @doc "What the viewer of an ended event is told of the answer they gave, in place of the buttons; nil when they gave none (an invitation is not one)."
-  def past_answer_text(:going), do: l("You said you were going")
-  def past_answer_text(:interested), do: l("You were interested")
-  def past_answer_text(:not_going), do: l("You couldn't go")
-  def past_answer_text(_), do: nil
+  # a pending request comes before an earlier answer, which stays recorded until the organiser decides
+  defp standing(:requested, _my_answer), do: :requested
+  defp standing(_, my_answer) when my_answer in [:going, :interested, :not_going], do: my_answer
+  defp standing(_, _), do: nil
+
+  # shown even to someone who may not answer: that right can be lost after answering, and the answer still stands
+  defp shown_answer(%{ended: ended, rsvp_enabled: enabled, editing: editing} = assigns) do
+    if !ended && !(enabled && editing), do: standing(assigns.my_request, assigns.my_answer)
+  end
+
+  defp chosen(my_request, my_answer) do
+    case standing(my_request, my_answer) do
+      :requested -> :going
+      answer -> answer
+    end
+  end
+
+  defp focused?(nil, _answer, index), do: index == 0
+  defp focused?(chosen, answer, _index), do: chosen == answer
+
+  defp answer_text(:requested, _), do: l("You asked to attend")
+  defp answer_text(:going, _), do: l("You're going")
+  defp answer_text(:interested, _), do: l("You're interested")
+  defp answer_text(:not_going, true), do: l("You're not interested")
+  defp answer_text(:not_going, _), do: l("You're not going")
+
+  defp answer_icon(:requested), do: "ph:clock-duotone"
+  defp answer_icon(:going), do: "ph:check-circle-duotone"
+  defp answer_icon(:interested), do: "ph:star-duotone"
+  defp answer_icon(:not_going), do: "ph:x-circle-duotone"
+
+  # the icon, title and line for why the viewer may not answer. Remote events have one reason, as we store the same membership for invite only and for hosts that take no answers
+  defp blocked_text(:invite_only),
+    do: {"ph:lock-duotone", l("Invite only"), l("Only people the organiser invites can attend.")}
+
+  defp blocked_text(:local_members),
+    do:
+      {"ph:users-three-duotone", l("Local members only"),
+       l("Only people with an account on this instance can attend.")}
+
+  defp blocked_text(:hosted_elsewhere),
+    do:
+      {"ph:globe-duotone", l("You can't answer from here"),
+       l("See the event on its own site for how to attend.")}
+
+  defp blocked_text(_), do: nil
+
+  defp show_box?(assigns) do
+    !!(assigns.participation_url || assigns.ended || blocked_text(assigns.blocked) ||
+         shown_answer(assigns) ||
+         (assigns.rsvp_enabled && assigns.counts))
+  end
+
+  # nil for a link to the event's own page elsewhere, where there may be nothing to book
+  defp booking_host(url) when is_binary(url) do
+    if !EventLive.event_page_link?(url), do: Bonfire.Common.URIs.base_domain(url)
+  end
+
+  defp booking_host(_), do: nil
+
+  # with a booking link above them there are only two buttons, side by side at any width
+  defp buttons_class(nil), do: "grid grid-cols-2 gap-2 @md:grid-cols-3"
+  defp buttons_class(_url), do: "grid grid-cols-2 gap-2"
+
+  # in a narrow box the first button has its own row, as three labels don't fit in one
+  defp button_class(answer, my_answer, index, url) do
+    filled? = if my_answer, do: answer == my_answer, else: index == 0 and is_nil(url)
+
+    [
+      "btn h-auto min-h-10 py-2",
+      if(index == 0 and is_nil(url), do: "col-span-2 @md:col-span-1"),
+      if(filled?,
+        do: "border-base-content bg-base-content text-base-100 hover:opacity-90",
+        else: "btn-outline border-divider"
+      )
+    ]
+    |> Enum.reject(&is_nil/1)
+    |> Enum.join(" ")
+  end
+
+  defp past_answer_text(:going), do: l("You said you were going")
+  defp past_answer_text(:interested), do: l("You were interested")
+  defp past_answer_text(:not_going), do: l("You couldn't go")
+  defp past_answer_text(_), do: nil
+
+  defp names(people), do: Enum.map_join(people, ", ", &person_name(&1.person))
+
+  defp person_name(person),
+    do: e(person, :profile, :name, nil) || e(person, :character, :username, nil)
 
   def count_text(%{going: n}, :going), do: l("%{count} going", count: n)
   def count_text(%{interested: n}, :interested), do: l("%{count} interested", count: n)

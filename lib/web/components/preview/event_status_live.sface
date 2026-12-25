@@ -1,0 +1,15 @@
+<div data-role="rsvp_status" data-state={@state} class="flex items-start gap-3">
+  <Iconify.iconify
+    icon={@icon}
+    class={"size-6 shrink-0 #{if @state == :going, do: "text-success", else: "text-muted"}"}
+    aria-hidden="true"
+  />
+  <div class="flex-1 min-w-0">
+    <div role="status">
+      <p class="type-name leading-6 text-base-content">{@title}</p>
+      <p :if={@text} class="type-meta text-muted">{@text}</p>
+    </div>
+    <#slot {@below} />
+  </div>
+  <#slot />
+</div>

@@ -18,8 +18,11 @@
   >
     <:open_btn>
       <span class="flex items-center gap-2">
-        <#Icon iconify="ph:user-plus-duotone" class="size-4.5" />
-        <span class="text-sm">{l("Invite")}</span>
+        <#Icon
+          iconify="ph:user-plus-duotone"
+          class={["size-4.5", @in_menu == "rsvp_row" && "text-muted"]}
+        />
+        <span class={"text-sm": @in_menu != "rsvp_row"}>{l("Invite")}</span>
       </span>
     </:open_btn>
   </Bonfire.UI.Common.OpenModalLive>

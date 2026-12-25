@@ -1,4 +1,4 @@
-<div id={@id} data-id="events_calendar">
+<div id={@id} data-id="events_calendar" :hook>
   {!-- its own header, not `widget_title`, so the year can be lighter than the month --}
   <Bonfire.UI.Common.WidgetBlockLive
     standalone
@@ -76,17 +76,18 @@
                         phx-value-date={Date.to_iso8601(day)}
                         phx-target={@myself}
                         aria-pressed={to_string(day == @selected)}
+                        data-picked={day == @selected}
                         aria-current={if day == @today, do: "date"}
                         aria-label={if has_events?,
                           do:
                             l("%{date}, has events", date: Bonfire.Common.DatesTimes.format(day, format: "EEEE, MMMM d")),
                           else: Bonfire.Common.DatesTimes.format(day, format: "EEEE, MMMM d")}
                         class={
-                          "relative mx-auto grid place-items-center size-9 rounded-full text-sm tabular-nums transition-colors",
+                          "group relative mx-auto grid place-items-center size-9 rounded-full text-sm tabular-nums transition-colors",
                           day_tone(day, @today, @selected, has_events?),
-                          "bg-base-content text-base-100": day == @selected,
-                          "hover:bg-fill hover:text-base-content": day != @selected,
-                          "ring-[1.5px] ring-inset ring-primary": day == @today and day != @selected,
+                          "aria-pressed:bg-base-content aria-pressed:text-base-100 aria-[pressed=false]:hover:bg-fill aria-[pressed=false]:hover:text-base-content",
+                          "aria-[pressed=false]:ring-[1.5px] aria-[pressed=false]:ring-inset aria-[pressed=false]:ring-primary":
+                            day == @today,
                           "font-semibold": has_events?
                         }
                       >
@@ -96,10 +97,8 @@
                           data-role="calendar_dot"
                           aria-hidden="true"
                           class={
-                            "absolute bottom-1 size-1 rounded-full",
-                            "bg-base-100": day == @selected,
-                            "bg-primary": day != @selected,
-                            "opacity-50": day != @selected and Date.compare(day, @today) == :lt
+                            "absolute bottom-1 size-1 rounded-full bg-primary group-aria-pressed:bg-base-100",
+                            "opacity-50 group-aria-pressed:opacity-100": Date.compare(day, @today) == :lt
                           }
                         />
                       </button>
