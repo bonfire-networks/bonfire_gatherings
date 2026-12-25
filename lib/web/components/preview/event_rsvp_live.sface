@@ -99,7 +99,10 @@
                 phx-target={@myself}
                 phx-value-answer={answer}
                 phx-mounted={if @acted && focused?(chosen(@my_request, @my_answer), answer, index), do: JS.focus()}
-                class={button_class(answer, chosen(@my_request, @my_answer), index, @participation_url), "opaque-on-click"}
+                class={
+                  button_class(answer, chosen(@my_request, @my_answer), index, @participation_url),
+                  "opaque-on-click"
+                }
               >{button_label(answer, text, @ask_to_attend && @my_answer != :going, @my_request)}</button>
             {/for}
           </div>

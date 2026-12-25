@@ -224,7 +224,7 @@ defmodule Bonfire.Gatherings.Web.EventsLive do
   end
 
   @doc """
-  The events' places as map markers (`Bonfire.Geolocate.MapLive` takes them), one per event with a place that has coordinates; each popup is its name, place and a link to it, as HTML, escaped (names come from anyone).
+  The events' places as map markers (`Bonfire.Geolocate.MapLive` takes them), one per event with a place that has coordinates; each popup is its name, place and a link to it, as `{:safe, html}`: the event's name is HTML, sanitised when it was stored, and the place's name is text, escaped here (names come from anyone).
   """
   def map_markers(events, exclude_category_id \\ nil) do
     for event <- events,
@@ -240,8 +240,9 @@ defmodule Bonfire.Gatherings.Web.EventsLive do
         lat: lat,
         long: long,
         name:
-          "<a href=\"#{esc.(path(event))}\"><strong>#{EventLive.name(event) || esc.(l("Untitled event"))}</strong></a>" <>
-            if(place = EventLive.place(event), do: "<br>#{esc.(place)}", else: "")
+          {:safe,
+           "<a href=\"#{esc.(path(event))}\"><strong>#{EventLive.name(event) || esc.(l("Untitled event"))}</strong></a>" <>
+             if(place = EventLive.place(event), do: "<br>#{esc.(place)}", else: "")}
       }
       |> Map.merge(topic_pin(event, exclude_category_id))
     end

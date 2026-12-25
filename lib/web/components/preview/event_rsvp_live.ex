@@ -27,6 +27,7 @@ defmodule Bonfire.Gatherings.Web.EventRSVPLive do
 
   # the viewer clicked Change, so the buttons are back until they answer
   data editing, :boolean, default: false
+
   # a click here replaces the button clicked, so its replacement takes the focus; opening the page must not
   data acted, :boolean, default: false
 
@@ -158,8 +159,7 @@ defmodule Bonfire.Gatherings.Web.EventRSVPLive do
 
   # the icon, title and line for why the viewer may not answer. Remote events have one reason, as we store the same membership for invite only and for hosts that take no answers
   defp blocked_text(:invite_only),
-    do:
-      {"ph:lock-duotone", l("Invite only"), l("Only people the organiser invites can attend.")}
+    do: {"ph:lock-duotone", l("Invite only"), l("Only people the organiser invites can attend.")}
 
   defp blocked_text(:local_members),
     do:

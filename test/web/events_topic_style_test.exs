@@ -357,9 +357,9 @@ defmodule Bonfire.Gatherings.Web.EventsTopicStyleTest do
       markers = Bonfire.Gatherings.Web.EventsLive.map_markers(events)
 
       assert %{class: "topic-violet", icon: "ph:music-notes-fill"} =
-               Enum.find(markers, &(&1.name =~ "Jazz Night"))
+               Enum.find(markers, &(Phoenix.HTML.safe_to_string(&1.name) =~ "Jazz Night"))
 
-      plain = Enum.find(markers, &(&1.name =~ "Untagged Thing"))
+      plain = Enum.find(markers, &(Phoenix.HTML.safe_to_string(&1.name) =~ "Untagged Thing"))
       refute Map.get(plain, :class)
       refute Map.get(plain, :icon)
     end
@@ -451,7 +451,10 @@ defmodule Bonfire.Gatherings.Web.EventsTopicStyleTest do
         )
 
       markers = Bonfire.Gatherings.Web.EventsLive.map_markers(events)
-      find = fn name -> Enum.find(markers, &(&1.name =~ name)) end
+
+      find = fn name ->
+        Enum.find(markers, &(Phoenix.HTML.safe_to_string(&1.name) =~ name))
+      end
 
       assert %{icon: "ph:music-notes-fill"} = find.("Jazz Night")
       refute Map.has_key?(find.("Pottery Class"), :icon)
