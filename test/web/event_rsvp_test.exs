@@ -132,10 +132,8 @@ defmodule Bonfire.Gatherings.Web.EventRsvpTest do
 
     {_user, conn} = signed_in()
 
-    organiser_event = invite_only
-
     conn
-    |> open(organiser_event)
+    |> open(invite_only)
     |> assert_has("[data-id=event_preview]", text: "Old Supper")
     |> assert_has("[data-role=rsvp_status][data-state=invite_only]", text: "Invite only")
     |> refute_has("[data-role=rsvp_going]")

@@ -35,38 +35,11 @@ defmodule Bonfire.Gatherings.LiveHandler do
     result =
       RSVPs.withdraw_request(current_user, event, skip_federation: Bonfire.Social.is_local?(event))
 
-    {:noreply, socket} = after_answer(result, socket, current_user, event)
-
-    {:noreply, maybe_say_approved(socket, result)}
+    result
+    |> after_answer(socket, current_user, event)
+    |> maybe_say_approved(result)
   end
 
-  # Disabled: the list of requests on the event's page decides them with `Bonfire.UI.Social.Activity.JoinRequestActionsLive` (event `Bonfire.Social.Requests:review`), so nothing sends this any more. Delete once that has settled.
-  # def handle_event("rsvp_decide", %{"request_id" => request_id, "decision" => decision}, socket)
-  #     when decision in ["accept", "decline"] do
-  #   current_user = current_user_required!(socket)
-  #   event = e(assigns(socket), :object, nil)
-  #
-  #   with {:ok, requests} <- RSVPs.list_requests_for_organiser(current_user, event),
-  #        %{request: request} <- Enum.find(requests, &(&1.request.id == request_id)),
-  #        {:ok, _} <-
-  #          if(decision == "accept",
-  #            do: RSVPs.accept_request(current_user, request),
-  #            else: RSVPs.decline_request(current_user, request)
-  #          ) do
-  #     {:noreply,
-  #      assign(socket,
-  #        counts: RSVPs.counts(event),
-  #        answers_list: organiser_list(current_user, event),
-  #        requests_list: requests_list(current_user, event)
-  #      )}
-  #   else
-  #     other ->
-  #       error(other, "Could not decide the request")
-  #       {:noreply, assign_error(socket, l("Could not save your decision"))}
-  #   end
-  # end
-
-  # Change, in place of the buttons once the viewer answered: brings them back
   def handle_event("rsvp_change", _params, socket),
     do: {:noreply, assign(socket, editing: true, acted: true)}
 
@@ -284,7 +257,7 @@ defmodule Bonfire.Gatherings.LiveHandler do
       # an event that the viewer may not join but may ask to
       ask_to_attend? = not may_join? and may?(current_user, :request, object, component)
 
-      # read only for someone who holds neither verb, to tell a guest what they could do and anyone else why they can't
+      # only needed for someone who may neither join nor ask
       membership =
         if not (may_join? or ask_to_attend?), do: event_membership_slug(object, component)
 
@@ -319,7 +292,7 @@ defmodule Bonfire.Gatherings.LiveHandler do
     end)
   end
 
-  # nil where the membership isn't what stops them (eg. someone the organiser blocked), as saying otherwise would be wrong
+  # nil when something else stops them (eg. the organiser blocked them)
   defp blocked_reason(object, membership) do
     cond do
       not Bonfire.Social.is_local?(object) -> :hosted_elsewhere
@@ -355,7 +328,7 @@ defmodule Bonfire.Gatherings.LiveHandler do
 
     assign(socket,
       my_request: false,
-      # the viewer did nothing here, and may be typing elsewhere on the page, so what this brings in must not take the focus
+      # not the viewer's doing, so it must not take the focus from where they are typing
       acted: false,
       my_answer: RSVPs.my_answer(current_user, event),
       counts: RSVPs.counts(event)
@@ -363,18 +336,18 @@ defmodule Bonfire.Gatherings.LiveHandler do
   end
 
   # nothing was pending any more, on a page left open while the organiser approved the request
-  defp maybe_say_approved(socket, {:ok, nil}) do
+  defp maybe_say_approved({:noreply, socket} = reply, {:ok, nil}) do
     if e(assigns(socket), :my_answer, nil) == :going,
       do:
         assign_flash(
-          socket,
+          reply,
           :info,
           l("The organiser had already approved your request, so you're going.")
         ),
-      else: socket
+      else: reply
   end
 
-  defp maybe_say_approved(socket, _result), do: socket
+  defp maybe_say_approved(reply, _result), do: reply
 
   defp event_to_answer(socket) do
     e(assigns(socket), :object, nil)

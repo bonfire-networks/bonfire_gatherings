@@ -6,7 +6,7 @@ defmodule Bonfire.Gatherings.Web.EventStatusLive do
   prop text, :string, default: nil
   prop icon, :string, required: true
 
-  @doc "Which state it is, for the tests: an answer, `requested`, `ended`, or a reason of `Bonfire.Gatherings.Web.EventRSVPLive.blocked_text/1`."
+  @doc "For the tests: an answer, `requested`, `ended`, or why the viewer may not answer."
   prop state, :any, required: true
 
   slot default
@@ -14,7 +14,7 @@ defmodule Bonfire.Gatherings.Web.EventStatusLive do
   @doc "What sits under the text, on its left edge."
   slot below
 
-  @doc "The classes of a text action in the block. Not a `btn`, whose padding and bold weight would outweigh the answer: the padding here only makes it easier to tap, and the negative margins take it back out of the layout."
+  @doc "The classes of a text action. Not a `btn`, which would outweigh the answer. The padding widens the tap area; the negative margins cancel it in the layout."
   def action_class,
     do:
       "flex items-center gap-2 shrink-0 -my-2.5 py-2.5 -mx-2 px-2 type-meta leading-6 font-medium whitespace-nowrap text-base-content hover:underline underline-offset-3 focus-ring rounded-field"
