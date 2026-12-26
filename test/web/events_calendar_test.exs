@@ -34,6 +34,23 @@ defmodule Bonfire.Gatherings.Web.EventsCalendarTest do
 
   defp day_button(date), do: "[data-role=calendar_day][data-date='#{Date.to_iso8601(date)}']"
 
+  test "calendar dots follow the selected tab", %{conn: conn, me: me} do
+    friend = fake_user!(fake_account!())
+    assert {:ok, _} = Bonfire.Social.Graph.Follows.follow(me, friend)
+    event!(friend, "Neighbourhood Meetup", noon(day(3)))
+    event!(me, "My Workshop", noon(day(5)))
+
+    conn
+    |> visit("/events/my")
+    |> wait_async()
+    |> assert_has("#{day_button(day(5))} [data-role=calendar_dot]")
+    |> refute_has("#{day_button(day(3))} [data-role=calendar_dot]")
+    |> click_link("[data-role=events_tabs] a", "Following")
+    |> wait_async()
+    |> assert_has("#{day_button(day(3))} [data-role=calendar_dot]")
+    |> refute_has("#{day_button(day(5))} [data-role=calendar_dot]")
+  end
+
   test "clicking a day lists only the events of that day, and clicking it again lists them all",
        %{conn: conn, me: me} do
     event!(me, "First Day Fair", noon(day(1)))

@@ -8,7 +8,7 @@ defmodule Bonfire.Gatherings.Web.WidgetEventsSubscribeLive do
   """
   use Bonfire.UI.Common.Web, :stateful_component
 
-  @doc "The feed's name (`:events`, or `:my` for My events), as `EventsLive.subscribe_feed/3` gives it."
+  @doc "The feed's name (`:events`, or `:my_events` for My events), as `EventsLive.subscribe_feed/3` gives it."
   prop feed_name, :any, required: true
 
   @doc "The feed's params (`category`, `tag`), as `EventsLive.subscribe_feed/3` gives them."

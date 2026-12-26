@@ -6,6 +6,7 @@ defmodule Bonfire.Gatherings.EventsTest do
   alias Bonfire.Common.Repo
   alias Bonfire.Gatherings.Event
   alias Bonfire.Gatherings.Events
+  alias Bonfire.Gatherings.RSVPs
 
   @begin ~U[2030-06-01 18:00:00.000000Z]
   @end_ ~U[2030-06-01 23:00:00.000000Z]
@@ -292,6 +293,100 @@ defmodule Bonfire.Gatherings.EventsTest do
     refute started_no_end.id in (object_ids.(feed_1) ++ object_ids.(feed_2))
   end
 
+  test "Discover lists events from the explore buckets, not an outbox alone" do
+    import Ecto.Query, only: [from: 2]
+
+    host = fake_user!()
+    viewer = fake_user!()
+    assert {:ok, _} = Bonfire.Social.Graph.Follows.follow(viewer, host)
+    event = create!(host)
+    opts = [current_user: viewer]
+    assert %{edges: [_]} = Events.list_by_feed(:upcoming, %{}, opts)
+
+    # Leave the event in the followed host's outbox, outside the indexed Discover feeds.
+    buckets = Bonfire.Social.Feeds.named_feed_ids(:explore)
+
+    Repo.delete_all(
+      from(p in Bonfire.Data.Social.FeedPublish,
+        where: p.id == ^event.id and p.feed_id in ^buckets
+      )
+    )
+
+    assert %{edges: [_]} = Events.list_by_feed(:upcoming, %{}, [feed_name: :following] ++ opts)
+    assert %{edges: []} = Events.list_by_feed(:upcoming, %{}, opts)
+    assert Events.start_days(DateTime.to_date(@begin), %{}, opts) == []
+  end
+
+  test "Following includes an event published in a followed group without following the organiser" do
+    host = fake_user!()
+    viewer = fake_user!()
+    topic = Bonfire.Classify.Simulate.fake_category!(host, nil, %{type: :topic, name: "Gardens"})
+    group = Bonfire.Classify.Simulate.fake_group!(host)
+    assert {:ok, _} = Bonfire.Social.Graph.Follows.follow(viewer, group)
+
+    assert {:ok, event} =
+             Events.create(
+               current_user: host,
+               boundary: "public",
+               publish_in: group.id,
+               event_attrs: event_attrs(%{tags: [topic]})
+             )
+
+    create!(host)
+    opts = [current_user: viewer]
+
+    assert %{edges: [listed]} =
+             Events.list_by_feed(:upcoming, %{}, [feed_name: :following] ++ opts)
+
+    assert listed.id == event.id
+    assert topic.id in Events.category_facets_my(viewer, :upcoming, feed_name: :following)
+    assert %{edges: []} = Events.list_by_feed(:upcoming, %{}, [feed_name: :my_events] ++ opts)
+
+    assert {:ok, _} =
+             Bonfire.Common.Settings.put(
+               [Bonfire.Social.Feeds, :include, :followed_categories],
+               false,
+               current_user: viewer,
+               scope: :user
+             )
+
+    viewer = Repo.maybe_preload(viewer, :settings, force: true)
+
+    assert %{edges: []} =
+             Events.list_by_feed(:upcoming, %{}, current_user: viewer, feed_name: :following)
+
+    refute topic.id in Events.category_facets_my(viewer, :upcoming, feed_name: :following)
+  end
+
+  test "Following with no outboxes is empty for the list, calendar and category chips" do
+    host = fake_user!()
+    viewer = fake_user!()
+    topic = Bonfire.Classify.Simulate.fake_category!(host, nil, %{type: :topic, name: "Gardens"})
+    create!(host, event_attrs(%{tags: [topic]}))
+
+    opts = [current_user: viewer, feed_name: :following]
+    assert %{edges: []} = Events.list_by_feed(:upcoming, %{}, opts)
+    assert Events.start_days(DateTime.to_date(@begin), %{}, opts) == []
+    assert Events.category_facets_my(viewer, :upcoming, feed_name: :following) == []
+  end
+
+  test "Following respects event visibility and neither signed-in feed falls back to Discover for guests" do
+    host = fake_user!()
+    viewer = fake_user!()
+    assert {:ok, _} = Bonfire.Social.Graph.Follows.follow(viewer, host)
+    public = create!(host)
+    private = create!(host, event_attrs(), "mentions")
+
+    opts = [current_user: viewer, feed_name: :following]
+    assert %{edges: [event]} = Events.list_by_feed(:upcoming, %{}, opts)
+    assert event.id == public.id
+    assert %{edges: []} = Events.list_by_feed(:upcoming, %{}, [ids: [private.id]] ++ opts)
+
+    for feed <- [:following, :my_events] do
+      assert %{edges: []} = Events.list_by_feed(:upcoming, %{}, feed_name: feed)
+    end
+  end
+
   test "the feed list keeps to the given ids (a search's hits), and a search with no hits lists nothing" do
     user = fake_user!()
     one = create!(user)
@@ -438,6 +533,22 @@ defmodule Bonfire.Gatherings.EventsTest do
       )
     end
 
+    test "My events excludes invitations and pending requests until the viewer has a positive answer" do
+      host = fake_user!()
+      viewer = fake_user!()
+      assert {:ok, invited} = attendance_event(host)
+      assert {:ok, requested} = attendance_event(host, membership: "on_request")
+      assert {:ok, _} = RSVPs.invite(host, viewer, invited)
+      assert {:ok, :requested} = RSVPs.answer(viewer, requested, :going)
+
+      opts = [current_user: viewer, feed_name: :my_events]
+      assert %{edges: []} = Events.list_by_feed(:upcoming, %{}, opts)
+
+      assert {:ok, _} = RSVPs.answer(viewer, invited, :going)
+      assert %{edges: [event]} = Events.list_by_feed(:upcoming, %{}, opts)
+      assert event.id == invited.id
+    end
+
     test "a membership that is refused leaves no event behind" do
       user = fake_user!()
 
@@ -523,6 +634,36 @@ defmodule Bonfire.Gatherings.EventsTest do
     ids = Events.category_facets_without_cache(:upcoming, 1)
     assert topic.id in ids
     assert label.id in ids
+  end
+
+  test "My events refreshes cached categories when an RSVP is added, changed or removed" do
+    host = fake_user!()
+    viewer = fake_user!()
+    topic = Bonfire.Classify.Simulate.fake_category!(host, nil, %{type: :topic, name: "Gardens"})
+    event = create!(host, event_attrs(%{tags: [topic]}))
+
+    refute topic.id in Events.category_facets_my(viewer)
+    assert {:ok, _} = RSVPs.answer(viewer, event, :going)
+    assert topic.id in Events.category_facets_my(viewer)
+    assert {:ok, _} = RSVPs.answer(viewer, event, :not_going)
+    refute topic.id in Events.category_facets_my(viewer)
+    assert {:ok, _} = RSVPs.answer(viewer, event, :interested)
+    assert topic.id in Events.category_facets_my(viewer)
+    assert {:ok, :interested} = RSVPs.remove(viewer, event)
+    refute topic.id in Events.category_facets_my(viewer)
+  end
+
+  test "an organiser recording attendance refreshes the attendee's cached past categories" do
+    host = fake_user!()
+    viewer = fake_user!()
+    topic = Bonfire.Classify.Simulate.fake_category!(host, nil, %{type: :topic, name: "Gardens"})
+    now = DateTime.utc_now()
+    span = %{has_beginning: DateTime.add(now, -2, :day), has_end: DateTime.add(now, -1, :day)}
+    event = create!(host, event_attrs(%{tags: [topic], time_span: span}))
+
+    refute topic.id in Events.category_facets_my(viewer, :past)
+    assert {:ok, _} = RSVPs.answer_for(host, viewer, event, :going)
+    assert topic.id in Events.category_facets_my(viewer, :past)
   end
 
   test "the per-user category facets are counted over the user's own feed, and cached for each user apart" do
