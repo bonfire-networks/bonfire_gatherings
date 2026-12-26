@@ -210,6 +210,16 @@ defmodule Bonfire.Gatherings.Web.CreateEventPresetsTest do
     end
   end
 
+  test "the description takes what the toolbar inserts at the cursor, such as an emoji", %{
+    user: user,
+    account: account
+  } do
+    with_event_composer(user, account, fn composer ->
+      assert has_element?(composer, "#event_description[data-insert-at-cursor]")
+      assert has_element?(composer, "#composer_post_title[data-insert-text-at-cursor]")
+    end)
+  end
+
   describe "the New event button on /events" do
     test "opens the event composer, not the plain post one", %{user: user, account: account} do
       conn(user: user, account: account)
