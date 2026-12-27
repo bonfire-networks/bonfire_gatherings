@@ -76,6 +76,42 @@ defmodule Bonfire.Gatherings.Web.EventRsvpTest do
     assert :not_going = RSVPs.my_answer(user, event)
   end
 
+  test "boosting an event after answering it is confirmed as boosting a post is" do
+    host = fake_user!()
+
+    {:ok, post} =
+      Bonfire.Posts.publish(
+        current_user: host,
+        boundary: "public",
+        post_attrs: %{post_content: %{html_body: "a post to boost"}}
+      )
+
+    event = event!(host)
+    {user, conn} = signed_in()
+
+    boost = "[data-id=boost_action]"
+
+    # the control: a post's own page confirms the boost on its button
+    conn
+    |> visit("/post/#{post.id}")
+    |> wait_async()
+    |> click_button(boost, "Boost")
+    |> wait_async()
+    |> assert_has("#{boost}[data-boosted]", text: "Boosted")
+
+    conn
+    |> open(event)
+    |> click_button("[data-role=rsvp_going]", "Going")
+    |> assert_has("[data-role=rsvp_status][data-state=going]")
+    |> refute_has("#{boost}[data-boosted]")
+    |> click_button(boost, "Boost")
+    |> wait_async()
+    |> assert_has("#{boost}[data-boosted]", text: "Boosted")
+    |> refute_has("[data-id=flash_error]", text: "already boosted")
+
+    assert Bonfire.Social.Boosts.boosted?(user, event)
+  end
+
   test "the answer already given is shown when the page is opened", %{event: event} do
     {user, conn} = signed_in()
     {:ok, _} = RSVPs.answer(user, event, :interested)

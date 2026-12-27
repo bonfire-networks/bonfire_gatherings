@@ -353,12 +353,19 @@
           {!-- as tiles in a grid (`EventTileLive`, which a feed can use too, as its `custom_preview`), two per row from large phones (400px wide), three from tablets (`md`, where the left sidebar is a drawer, so the tiles have the whole width) --}
           <div data-id="events_grid" class="grid grid-cols-1 min-[350px]:grid-cols-2 md:grid-cols-3 gap-4">
             {#for event <- day_events}
-              <StatelessComponent
-                module={@event_preview}
+              <Bonfire.UI.Common.PreviewCardLive
+                card_id={"events_page_card_#{id(event)}"}
                 object={event}
-                date_in_heading
-                exclude_category_id={@selected_category_id}
-              />
+                role="event_card"
+                class="h-full cursor-pointer"
+              >
+                <StatelessComponent
+                  module={@event_preview}
+                  object={event}
+                  date_in_heading
+                  exclude_category_id={@selected_category_id}
+                />
+              </Bonfire.UI.Common.PreviewCardLive>
             {/for}
           </div>
         {#else}
@@ -376,13 +383,20 @@
               exclude_category_id={@selected_category_id}
             /> --}
                 {!-- a row: a square cover, its text beside it --}
-                <StatelessComponent
-                  module={@event_preview}
+                <Bonfire.UI.Common.PreviewCardLive
+                  card_id={"events_page_card_#{id(event)}"}
                   object={event}
-                  primary_image={primary_image}
-                  date_in_heading
-                  exclude_category_id={@selected_category_id}
-                />
+                  role="event_card"
+                  class="cursor-pointer"
+                >
+                  <StatelessComponent
+                    module={@event_preview}
+                    object={event}
+                    primary_image={primary_image}
+                    date_in_heading
+                    exclude_category_id={@selected_category_id}
+                  />
+                </Bonfire.UI.Common.PreviewCardLive>
                 {!-- <StatelessComponent
                   :if={media != []}
                   module={maybe_component(Bonfire.UI.Social.Activity.MediaLive, @__context__)}
