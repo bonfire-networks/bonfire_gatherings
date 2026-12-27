@@ -26,26 +26,23 @@
             />
           {#match _}
         {/case}
-        <button
-          type="button"
-          data-role="calendar_previous"
-          phx-click="previous_month"
-          phx-target={@myself}
-          aria-label={l("Previous month")}
+        {!-- `nofollow`, as the months never end --}
+        <LinkPatchLive
+          to={month_link(@page_path, @page_query, @month, -1)}
+          label={l("Previous month")}
           class="btn btn-ghost btn-circle btn-sm text-muted"
+          opts={"data-role": "calendar_previous", rel: "nofollow"}
         >
           <#Icon iconify="carbon:chevron-left" class="size-4" />
-        </button>
-        <button
-          type="button"
-          data-role="calendar_next"
-          phx-click="next_month"
-          phx-target={@myself}
-          aria-label={l("Next month")}
+        </LinkPatchLive>
+        <LinkPatchLive
+          to={month_link(@page_path, @page_query, @month, 1)}
+          label={l("Next month")}
           class="btn btn-ghost btn-circle btn-sm text-muted"
+          opts={"data-role": "calendar_next", rel: "nofollow"}
         >
           <#Icon iconify="carbon:chevron-right" class="size-4" />
-        </button>
+        </LinkPatchLive>
       </div>
     </div>
 
@@ -65,30 +62,34 @@
             {#for day <- week}
               <td class="p-0.5">
                 {#if day.month == @month.month}
-                  {!-- a second click on the picked day clears it --}
+                  {!-- a second click on the picked day goes back to its month --}
                   {#case MapSet.member?(@days, day)}
                     {#match has_events?}
-                      <button
-                        type="button"
-                        data-role="calendar_day"
-                        data-date={Date.to_iso8601(day)}
-                        phx-click="pick_day"
-                        phx-value-date={Date.to_iso8601(day)}
-                        phx-target={@myself}
-                        aria-pressed={to_string(day == @selected)}
-                        data-picked={day == @selected}
-                        aria-current={if day == @today, do: "date"}
-                        aria-label={if has_events?,
-                          do:
-                            l("%{date}, has events", date: Bonfire.Common.DatesTimes.format(day, format: "EEEE, MMMM d")),
-                          else: Bonfire.Common.DatesTimes.format(day, format: "EEEE, MMMM d")}
+                      {!-- `data-marked` is the look of a picked day, which the hook also gives to the day it scrolls to --}
+                      <LinkPatchLive
+                        to={day_link(@page_path, @page_query, day, @selected)}
+                        label={day_label(day, has_events?)}
                         class={
                           "group relative mx-auto grid place-items-center size-9 rounded-full text-sm tabular-nums transition-colors",
                           day_tone(day, @today, @selected, has_events?),
-                          "aria-pressed:bg-base-content aria-pressed:text-base-100 aria-[pressed=false]:hover:bg-fill aria-[pressed=false]:hover:text-base-content",
-                          "aria-[pressed=false]:ring-[1.5px] aria-[pressed=false]:ring-inset aria-[pressed=false]:ring-primary":
+                          "data-[marked=true]:bg-base-content data-[marked=true]:text-base-100 data-[marked=false]:hover:bg-fill data-[marked=false]:hover:text-base-content",
+                          "data-[marked=false]:ring-[1.5px] data-[marked=false]:ring-inset data-[marked=false]:ring-primary":
                             day == @today,
                           "font-semibold": has_events?
+                        }
+                        opts={
+                          "data-role": "calendar_day",
+                          "data-date": Date.to_iso8601(day),
+                          "data-marked": to_string(day == @selected),
+                          "data-picked": day == @selected,
+                          "data-today": day == @today,
+                          "aria-current":
+                            cond do
+                              day == @selected -> "true"
+                              day == @today -> "date"
+                              true -> nil
+                            end,
+                          rel: "nofollow"
                         }
                       >
                         {day.day}
@@ -97,11 +98,11 @@
                           data-role="calendar_dot"
                           aria-hidden="true"
                           class={
-                            "absolute bottom-1 size-1 rounded-full bg-primary group-aria-pressed:bg-base-100",
-                            "opacity-50 group-aria-pressed:opacity-100": Date.compare(day, @today) == :lt
+                            "absolute bottom-1 size-1 rounded-full bg-primary group-data-[marked=true]:bg-base-100",
+                            "opacity-50 group-data-[marked=true]:opacity-100": Date.compare(day, @today) == :lt
                           }
                         />
-                      </button>
+                      </LinkPatchLive>
                   {/case}
                 {#else}
                   {!-- the days of the months before and after: an empty cell, which keeps the shape of the weeks without competing with this month's days --}

@@ -2,13 +2,16 @@ defmodule Bonfire.Gatherings.Web.WidgetEventsCalendarLive do
   @moduledoc """
   The month calendar in the sidebar of `/events`: a dot on each day an event of the list starts (`Bonfire.Gatherings.Events.start_days/3`, with the list's own filters and the viewer's boundaries), and a click on a day scrolls to it if the list already shows it (the colocated JS hook, on the list's `data-date` day groups, with nothing sent to the server), else narrows the list to it.
 
-  The picked day is not kept here but read from the list's filters (`happening_from` and `happening_until` spanning one day in the viewer's zone), so whatever else changes them (Filters, the reset button, Discover and My events) leaves the calendar in step. A click sends the filters to the page as the filters panel does (`{Bonfire.UI.Social.FeedFiltersModalContentLive, :apply, filters}`, which `Bonfire.Gatherings.Web.EventsLive` handles); a click on the picked day clears it. The month shown is this component's own state: it opens on the current month and stays where the viewer moved it when the page sends new filters.
+  The picked day is not kept here but read from the list's filters (`happening_from` and `happening_until` spanning one day in the viewer's zone), so whatever else changes them (Filters, the reset button, Discover and My events) leaves the calendar in step. The month shown is the one the filters start in, else the current one.
+
+  The arrows and days are links to `page_path` with a `month` or `day`, which `Bonfire.Gatherings.Web.EventsLive` reads into the filters: an arrow lists that month's events, a day its own, and the picked day goes back to its month. They are patches, so they also work for guests, who have no LiveView socket, and can be opened in a new tab.
 
   Days are those of the viewer's zone, as the Happening filter's are (`Bonfire.Social.FeedFilters.happening_dates/3`); the list's day headings use each event's own zone, so an event elsewhere can sit under the day before or after the one picked.
   """
   use Bonfire.UI.Common.Web, :stateful_component
 
   alias Bonfire.Gatherings.Events
+  alias Bonfire.Gatherings.Web.EventsLive
   alias Bonfire.Social.FeedFilters
 
   @doc "The list's filters as the page applies them (`Bonfire.Gatherings.Web.EventsLive`'s `filters`)."
@@ -23,6 +26,12 @@ defmodule Bonfire.Gatherings.Web.WidgetEventsCalendarLive do
   @doc "The calendar feed of what the page lists, `{feed_name, params}` (`Bonfire.Gatherings.Web.EventsLive.subscribe_feed/3`), for the \"Subscribe\" link in the header; none without it."
   prop subscribe_feed, :any, default: nil
 
+  @doc "The path of the list, for the links."
+  prop page_path, :string, default: "/events/discover"
+
+  @doc "What the links keep in the address (the page's `address_query`)."
+  prop page_query, :map, default: %{}
+
   def update(assigns, socket) do
     socket = assign(socket, assigns)
     time_zone = time_zone(socket)
@@ -34,63 +43,63 @@ defmodule Bonfire.Gatherings.Web.WidgetEventsCalendarLive do
        time_zone: time_zone,
        selected: picked_day(socket.assigns.filters, time_zone),
        today: today,
-       first_weekday: first_weekday()
+       first_weekday: first_weekday(),
+       month: Date.beginning_of_month(first_day(socket.assigns.filters, time_zone) || today)
      )
-     |> assign_new(:month, fn -> Date.beginning_of_month(today) end)
      |> load_days()}
   end
 
-  def handle_event("previous_month", _params, socket),
-    do:
-      {:noreply,
-       socket
-       |> assign(month: Date.shift(socket.assigns.month, month: -1))
-       |> load_days()}
-
-  def handle_event("next_month", _params, socket),
-    do:
-      {:noreply,
-       socket |> assign(month: Date.shift(socket.assigns.month, month: 1)) |> load_days()}
-
-  def handle_event("pick_day", %{"date" => date}, socket) do
-    with {:ok, date} <- Date.from_iso8601(date) do
-      send(
-        self(),
-        {Bonfire.UI.Social.FeedFiltersModalContentLive, :apply,
-         day_filters(
-           socket.assigns.filters,
-           date,
-           socket.assigns.selected,
-           socket.assigns.time_zone
-         )}
-      )
-    end
-
-    {:noreply, socket}
-  end
-
   @doc """
-  The list's filters with `date` picked: from its start to the next day's in `time_zone`, with no side of now (so a day already past lists its events). The day already picked clears instead, back to the list's own side of now.
+  The list's filters narrowed to the days `from` to `until` in `time_zone`, with no side of now, so those already past list their events.
 
-      iex> filters = Bonfire.Gatherings.Web.WidgetEventsCalendarLive.day_filters(%{nearby: nil}, ~D[2026-12-23], nil, "Etc/UTC")
+      iex> filters = Bonfire.Gatherings.Web.WidgetEventsCalendarLive.dates_filters(%{nearby: nil}, ~D[2026-12-23], ~D[2026-12-23], "Etc/UTC")
       iex> {filters.happening_from, filters.happening_until, filters.time_span}
       {~U[2026-12-23 00:00:00Z], ~U[2026-12-24 00:00:00Z], nil}
-
-      iex> Bonfire.Gatherings.Web.WidgetEventsCalendarLive.day_filters(%{nearby: nil, time_span: nil, happening_from: 1, happening_until: 2}, ~D[2026-12-23], ~D[2026-12-23], "Etc/UTC")
-      %{nearby: nil}
   """
-  def day_filters(filters, date, selected, _time_zone) when date == selected,
-    do: filters |> Map.new() |> Map.drop([:happening_from, :happening_until, :time_span])
-
-  def day_filters(filters, date, _selected, time_zone),
+  def dates_filters(filters, from, until, time_zone),
     do:
       filters
       |> Map.new()
-      |> Map.merge(FeedFilters.happening_dates(date, date, time_zone))
+      |> Map.merge(FeedFilters.happening_dates(from, until, time_zone))
       |> Map.put(:time_span, nil)
 
   @doc """
-  The day the filters narrow the list to, when they span exactly one day in `time_zone` (as `day_filters/4` sets them), else nil.
+  A date's month as the address has it.
+
+      iex> Bonfire.Gatherings.Web.WidgetEventsCalendarLive.month_param(~D[2027-01-14])
+      "2027-01"
+  """
+  def month_param(%Date{} = date), do: Calendar.strftime(date, "%Y-%m")
+
+  @doc "The link to the events of the month `shift` months from the one of `date`."
+  def month_link(path, query, date, shift \\ 0),
+    do:
+      EventsLive.with_query(path, query, %{
+        "day" => nil,
+        "month" => date |> Date.beginning_of_month() |> Date.shift(month: shift) |> month_param()
+      })
+
+  @doc "The link to the events of `date`, or of its month when it is the day already picked."
+  def day_link(path, query, date, selected) when date == selected,
+    do: month_link(path, query, date)
+
+  def day_link(path, query, date, _selected),
+    do:
+      EventsLive.with_query(path, query, %{"day" => Date.to_iso8601(date), "month" => nil}) <>
+        "#" <> EventsLive.day_anchor(Date.to_iso8601(date))
+
+  # the day the filters start on, in the viewer's zone
+  defp first_day(filters, time_zone) do
+    with %DateTime{} = from <- e(filters, :happening_from, nil),
+         {:ok, local} <- DateTime.shift_zone(from, time_zone, Tzdata.TimeZoneDatabase) do
+      DateTime.to_date(local)
+    else
+      _ -> nil
+    end
+  end
+
+  @doc """
+  The day the filters narrow the list to, when they span exactly one day in `time_zone` (as `dates_filters/4` sets them for one day), else nil.
 
       iex> Bonfire.Gatherings.Web.WidgetEventsCalendarLive.picked_day(%{happening_from: ~U[2026-12-22 23:00:00Z], happening_until: ~U[2026-12-23 23:00:00Z]}, "Europe/Rome")
       ~D[2026-12-23]
@@ -162,6 +171,12 @@ defmodule Bonfire.Gatherings.Web.WidgetEventsCalendarLive do
     end
   end
 
+  @doc "What a screen reader says for a day: its date, and that it has events."
+  def day_label(day, has_events?) do
+    date = Bonfire.Common.DatesTimes.format(day, format: "EEEE, MMMM d")
+    if has_events?, do: l("%{date}, has events", date: date), else: date
+  end
+
   @doc "The first day of the week where the viewer's locale is (1 Monday … 7 Sunday, from CLDR), else Monday."
   def first_weekday do
     with true <- Code.ensure_loaded?(Cldr.Calendar),
@@ -173,39 +188,45 @@ defmodule Bonfire.Gatherings.Web.WidgetEventsCalendarLive do
     end
   end
 
+  # a signed-in viewer's dots load once connected, as the page's events do (`EventsLive`), so they are queried once
   defp load_days(socket) do
+    days =
+      if is_nil(current_user(socket)) or socket_connected?(socket),
+        do: event_days(socket),
+        else: []
+
+    assign(socket,
+      weeks: weeks(socket.assigns.month, socket.assigns.first_weekday),
+      days: MapSet.new(days)
+    )
+  end
+
+  defp event_days(socket) do
     filters =
       case socket.assigns.tags do
         tags when tags in [nil, []] -> socket.assigns.filters
         tags -> Map.put(Map.new(socket.assigns.filters), :tags, tags)
       end
 
-    assign(socket,
-      weeks: weeks(socket.assigns.month, socket.assigns.first_weekday),
-      days:
-        try do
-          Events.start_days(socket.assigns.month, filters,
-            current_user: current_user(socket),
-            feed_name: socket.assigns.feed_name,
-            time_zone: socket.assigns.time_zone
-          )
-        rescue
-          # a failed load shows the month with no dots, instead of taking the page down (not cached, as events change outside this module)
-          e ->
-            Bonfire.Common.Errors.debug_exception(
-              "Could not load the days with events, showing none",
-              e,
-              __STACKTRACE__
-            )
-
-            []
-        end
-        |> MapSet.new()
+    Events.start_days(socket.assigns.month, filters,
+      current_user: current_user(socket),
+      feed_name: socket.assigns.feed_name,
+      time_zone: socket.assigns.time_zone
     )
+  rescue
+    # a failed load shows the month with no dots, instead of taking the page down (not cached, as events change outside this module)
+    e ->
+      Bonfire.Common.Errors.debug_exception(
+        "Could not load the days with events, showing none",
+        e,
+        __STACKTRACE__
+      )
+
+      []
   end
 
-  # the viewer's zone as the filters panel reads it, so a day here is a day there
-  defp time_zone(socket),
+  @doc "The viewer's zone as the filters panel reads it, so a day here is a day there."
+  def time_zone(socket),
     do:
       maybe_apply(Bonfire.UI.Social.FeedFiltersModalContentLive, :viewer_time_zone, [socket],
         fallback_return: "Etc/UTC"

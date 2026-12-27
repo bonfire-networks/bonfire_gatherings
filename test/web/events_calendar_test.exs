@@ -65,15 +65,49 @@ defmodule Bonfire.Gatherings.Web.EventsCalendarTest do
     |> assert_has("#{day_button(day(1))} [data-role=calendar_dot]")
     |> assert_has("#{day_button(day(20))} [data-role=calendar_dot]")
     # (the first day: the fair of the 20th starts after it ends, while the first day's lasts into the 20th)
-    |> click_button(day_button(day(1)), "1")
+    |> click_link(day_button(day(1)), "1")
     |> wait_async()
-    |> assert_has("#{day_button(day(1))}[aria-pressed=true]")
+    |> assert_has("#{day_button(day(1))}[aria-current=true]")
     |> assert_has("[data-id=event_preview]", text: "First Day Fair")
     |> refute_has("[data-id=event_preview]", text: "Twentieth Day Fair")
-    |> click_button(day_button(day(1)), "1")
+    |> click_link(day_button(day(1)), "1")
     |> wait_async()
-    |> refute_has("[data-role=calendar_day][aria-pressed=true]")
+    |> refute_has("[data-role=calendar_day][aria-current=true]")
     |> assert_has("[data-id=event_preview]", text: "Twentieth Day Fair")
+  end
+
+  test "an arrow lists its month's events and a day its own, at addresses that can be opened in a new tab, and leaving them lists the upcoming ones again",
+       %{conn: conn, me: me} do
+    next = Date.shift(day(1), month: 1)
+    later = Date.shift(day(1), month: 2)
+    event!(me, "Next Month Fair", noon(next))
+    event!(me, "Later Fair", noon(later))
+    month = Calendar.strftime(next, "%Y-%m")
+
+    conn
+    |> visit("/events/my")
+    |> wait_async()
+    # control: both are upcoming
+    |> assert_has("[data-id=event_preview]", text: "Next Month Fair")
+    |> assert_has("[data-id=event_preview]", text: "Later Fair")
+    |> click_link("[data-role=calendar_next]", "")
+    |> wait_async()
+    |> assert_path("/events/my", query_params: %{"month" => month})
+    |> assert_has("a#{day_button(next)}[href^='/events/my?day=#{Date.to_iso8601(next)}#']")
+    |> assert_has("[data-id=event_preview]", text: "Next Month Fair")
+    |> refute_has("[data-id=event_preview]", text: "Later Fair")
+    # as the browser's Back button does
+    |> unwrap(&Phoenix.LiveViewTest.render_patch(&1, "/events/my"))
+    |> wait_async()
+    |> refute_has(day_button(next))
+    |> assert_has("[data-id=event_preview]", text: "Later Fair")
+
+    # the address, as a new tab opens it
+    conn
+    |> visit("/events/my?day=#{Date.to_iso8601(next)}")
+    |> wait_async()
+    |> assert_has("#{day_button(next)}[aria-current=true]")
+    |> assert_has("[data-id=event_preview]", text: "Next Month Fair")
   end
 
   test "an event a viewer may not see puts no dot on its day for them; its creator sees the dot",

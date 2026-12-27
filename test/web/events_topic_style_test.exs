@@ -76,7 +76,7 @@ defmodule Bonfire.Gatherings.Web.EventsTopicStyleTest do
       event!(me, "Pottery Class", %{tags: [pottery]})
 
       conn
-      |> visit("/events")
+      |> visit("/events/discover")
       |> assert_has("[data-id=events_categories] a.topic-violet", text: "Jazz")
       |> refute_has("[data-id=events_categories] a [iconify]")
       |> assert_has(
@@ -84,7 +84,7 @@ defmodule Bonfire.Gatherings.Web.EventsTopicStyleTest do
         text: "Pottery"
       )
       |> refute_has(
-        "[data-id=events_categories] a[href='/events/category/#{pottery.character.username}'] [iconify]"
+        "[data-id=events_categories] a[href='/events/discover/category/#{pottery.character.username}'] [iconify]"
       )
     end
 

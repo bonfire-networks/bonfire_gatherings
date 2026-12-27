@@ -66,7 +66,8 @@ defmodule Bonfire.Gatherings.Web.EventsSubscribeTest do
 
   test "a signed-in viewer gets distinct signed links for Discover and My events",
        %{account: account, me: me} do
-    assert copy_href(user_html("/events", me, account)) =~ ~r{/feed/events/feed\.ics\?token=}
+    assert copy_href(user_html("/events/discover", me, account)) =~
+             ~r{/feed/events/feed\.ics\?token=}
 
     assert copy_href(user_html("/events/my", me, account)) =~
              ~r{/feed/my_events/feed\.ics\?token=}

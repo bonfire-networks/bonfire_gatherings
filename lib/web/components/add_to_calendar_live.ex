@@ -2,7 +2,7 @@ defmodule Bonfire.Gatherings.Web.AddToCalendarLive do
   @moduledoc """
   The "Add to calendar" menu of an event's page: the standard `Dropdown` (which a guest, with no LiveView socket, also gets, through `bonfire_basic.js`), with a link per web calendar of `Bonfire.Gatherings.Calendar.providers/0` and the event's ICS file.
 
-  The links are built when it renders, from the event the page has loaded (`Bonfire.Gatherings.Calendar.links/2`, no query), with the viewer's time zone when the context has it (`client_timezone`; a guest's first render has none, so Yahoo and AOL get the event's own clock). Only the main event's page renders it, as each link carries the event's text: six links make the page longer by about six times the (cut) description.
+  The links are built when it renders, from the event the page has loaded (`Bonfire.Gatherings.Calendar.links/2`, no query), with the viewer's time zone when the context has it (`client_timezone`; without one, Yahoo and AOL get the event's own clock). Only the main event's page renders it, as each link carries the event's text: six links make the page longer by about six times the (cut) description.
   """
   use Bonfire.UI.Common.Web, :stateless_component
 

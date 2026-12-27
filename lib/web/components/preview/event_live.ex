@@ -110,7 +110,7 @@ defmodule Bonfire.Gatherings.Web.Preview.EventLive do
   defp own_wall(object, key),
     do: DatesTimes.wall_time(e(object, :time_span, key, nil), timezone(object))
 
-  @doc "Whether the clock times of the event are to be rewritten by the browser in its own zone: an online event, for a viewer whose browser zone the server doesn't know (a guest, who has no LiveView socket, or before the socket connects). Not for a whole-day event."
+  @doc "Whether the clock times of the event are to be rewritten by the browser in its own zone: an online event, for a viewer whose browser zone the server doesn't know (no `timezone` cookie yet, or a guest page saved for everyone, see `Bonfire.UI.Common.Plugs.ClientTimezonePlug`). Not for a whole-day event."
   def browser_zone?(object, context),
     do:
       is_nil(e(context, :client_timezone, nil)) and
