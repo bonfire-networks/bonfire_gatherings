@@ -46,7 +46,7 @@ defmodule Bonfire.Gatherings.Web.EventsLive do
        # page_title: l("Upcoming events"),
        # as on the old `/events` page, with its sidebar widget
        page_title: l("Events"),
-       sidebar_widgets: sidebar_widgets(:upcoming, :custom, %{}),
+       sidebar_widgets: sidebar_widgets(:upcoming, :explore, %{}),
        page_header_icon: "ph:calendar-blank-fill",
        page_header_aside: [{Bonfire.Gatherings.Web.NewEventButtonLive, []}],
        no_index: true,
@@ -98,7 +98,7 @@ defmodule Bonfire.Gatherings.Web.EventsLive do
 
     [
       id: "events_feed_preferences",
-      feed_name: if(feed_name == :custom, do: :events, else: feed_name),
+      feed_name: if(feed_name == :explore, do: :events, else: feed_name),
       feed_filters: editor_filters(time, filters, map?),
       # what "Filters" counts changes from: the list's own filters with nothing applied (Nearby, the only default the page adds, is above it)
       default_filters: editor_filters(time, %{}, map?),
@@ -148,10 +148,10 @@ defmodule Bonfire.Gatherings.Web.EventsLive do
 
   # The public filter and widget helpers previously took a boolean for My events.
   defp event_feed(action),
-    do: if(action in [:my_events, true] or my_view?(action), do: :my_events, else: :custom)
+    do: if(action in [:my_events, true] or my_view?(action), do: :my_events, else: :explore)
 
   @doc "The tabs available to the viewer. Guests only have Discover."
-  def tabs(nil), do: [{:custom, l("Discover")}]
+  def tabs(nil), do: [{:explore, l("Discover")}]
 
   def tabs(_user_id),
     do: tabs(nil) ++ [{:following, l("Following")}, {:my_events, l("My events")}]
@@ -201,7 +201,7 @@ defmodule Bonfire.Gatherings.Web.EventsLive do
     action = socket.assigns.live_action
     feed_name = event_feed(action)
 
-    if feed_name != :custom and is_nil(current_user(socket)), do: raise(Bonfire.Fail, :not_found)
+    if feed_name != :explore and is_nil(current_user(socket)), do: raise(Bonfire.Fail, :not_found)
 
     %{category: category, tag: label, tags: tag_groups} =
       case Events.tag_groups(params["category_ref"], params["label_ref"],
@@ -321,10 +321,10 @@ defmodule Bonfire.Gatherings.Web.EventsLive do
   end
 
   @doc "The path of a tab, keeping the category, label and time or map view."
-  def filter_path(category_ref, label_ref, time, feed_name \\ :custom, map? \\ false) do
+  def filter_path(category_ref, label_ref, time, feed_name \\ :explore, map? \\ false) do
     path =
       case event_feed(feed_name) do
-        :custom -> "/events"
+        :explore -> "/events"
         :following -> "/events/following"
         :my_events -> "/events/my"
       end
@@ -622,7 +622,7 @@ defmodule Bonfire.Gatherings.Web.EventsLive do
 
   # Only Discover starts with the Nearby filter from the "Events near me" setting.
   defp default_filters(socket, feed_name \\ nil) do
-    with :custom <- feed_name || event_feed(socket.assigns.live_action),
+    with :explore <- feed_name || event_feed(socket.assigns.live_action),
          user when not is_nil(user) <- current_user(socket),
          %{} = nearby <- NearbyDefault.filter(socket) do
       %{nearby: nearby}
@@ -636,7 +636,7 @@ defmodule Bonfire.Gatherings.Web.EventsLive do
     user = current_user(socket)
     new_km = e(filters, :nearby, :km, nil)
 
-    if not is_nil(user) and socket.assigns.event_feed == :custom and
+    if not is_nil(user) and socket.assigns.event_feed == :explore and
          new_km != e(socket.assigns.filters, :nearby, :km, nil),
        do: NearbyDefault.remember(user, e(filters, :nearby, nil))
 
@@ -689,7 +689,7 @@ defmodule Bonfire.Gatherings.Web.EventsLive do
       |> load_chips()
 
     # (the map shows what it has, and an empty map, rather than going to past events; a search with no match says so, rather than going to past events)
-    if time == :upcoming and feed_name == :custom and socket.assigns.events == [] and
+    if time == :upcoming and feed_name == :explore and socket.assigns.events == [] and
          not map_view?(socket.assigns.live_action) and
          is_nil(socket.assigns.search),
        do:
@@ -712,7 +712,7 @@ defmodule Bonfire.Gatherings.Web.EventsLive do
 
     assign_async(socket, :category_chips, fn ->
       facets =
-        if feed_name == :custom,
+        if feed_name == :explore,
           do: Events.category_facets(time),
           else: Events.category_facets_my(current_user, time, feed_name: feed_name)
 

@@ -270,7 +270,7 @@
             {l("Events you organise or mark as Going or Interested will appear here.")}
           {#match :following}
             {l("Events posted or shared by accounts you follow will appear here.")}
-          {#match :custom}
+          {#match :explore}
             {l("Events from people you follow and federated platforms like Mobilizon will appear here.")}
         {/case}
       </p>

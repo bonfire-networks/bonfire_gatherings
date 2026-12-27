@@ -159,7 +159,7 @@ defmodule Bonfire.Gatherings.Events do
   @doc """
   Lists events through the feed loader (`Bonfire.Social.FeedLoader`), so the feed filters apply (`time_span`, `happening_from`, `happening_until`, `sort_by: :starts_at`, `nearby`, `tags`, `time_limit`, ...), a page at a time, as `%{edges: events, page_info: page_info}`: the events are the objects of the activities the feed returns.
 
-  `time` (`:upcoming` or `:past`) sets the defaults, which `filters` override: the side of now, and the order of the start dates (earliest first for upcoming, latest first for past). Options: those of the feed loader (`current_user`, `after`, ...), `feed_name` (`:custom` for Discover by default, `:following` for events posted or boosted by accounts the viewer follows, `:my_events` for events they organise or answered Going or Interested), and `ids` to keep to those events only (eg. a search's hits, `search/2`; none when the list is empty).
+  `time` (`:upcoming` or `:past`) sets the defaults, which `filters` override: the side of now, and the order of the start dates (earliest first for upcoming, latest first for past). Options: those of the feed loader (`current_user`, `after`, ...), `feed_name` (`:explore` for Discover by default, `:following` for events posted or boosted by accounts the viewer follows, `:my_events` for events they organise or answered Going or Interested), and `ids` to keep to those events only (eg. a search's hits, `search/2`; none when the list is empty).
   """
   def list_by_feed(time, filters \\ %{}, opts \\ []) when time in [:upcoming, :past] do
     opts = to_options(opts)
@@ -184,7 +184,7 @@ defmodule Bonfire.Gatherings.Events do
       )
       |> maybe_put_objects(ids)
 
-    {feed_name, opts} = Keyword.pop(opts, :feed_name, :custom)
+    {feed_name, opts} = Keyword.pop(opts, :feed_name, :explore)
 
     %{edges: edges} = page = event_feed(feed_name, filters, opts)
 
@@ -192,8 +192,6 @@ defmodule Bonfire.Gatherings.Events do
   end
 
   # Use the same scope for pagination, category counts and calendar dots.
-  defp event_feed(:custom, filters, opts), do: FeedLoader.feed(:explore, filters, opts)
-
   defp event_feed(:following, filters, opts) do
     with %{} = user <- current_user(opts),
          [_ | _] = outboxes <- followed_outboxes(user) do
@@ -490,7 +488,7 @@ defmodule Bonfire.Gatherings.Events do
   @doc """
   The days of `month` on which events start, in `time_zone` (UTC when it is not a known zone), as `Date`s in order: the dots of the events page's calendar (`Bonfire.Gatherings.Web.WidgetEventsCalendarLive`).
 
-  Counted through the feed loader as the list is (`list_by_feed/3`), with the list's own `filters` (its category or label `tags`, `nearby`, …), from the feed `feed_name` (`:custom`, `:following` or `:my_events`), within the viewer's boundaries (`current_user`), so the day of an event they may not see gets no dot. Ended events count too. The list's side of now, dates and order are left out: the month replaces them.
+  Counted through the feed loader as the list is (`list_by_feed/3`), with the list's own `filters` (its category or label `tags`, `nearby`, …), from the feed `feed_name` (`:explore`, `:following` or `:my_events`), within the viewer's boundaries (`current_user`), so the day of an event they may not see gets no dot. Ended events count too. The list's side of now, dates and order are left out: the month replaces them.
 
   Not cached: a cached month kept the dots of events created, edited, deleted or hidden since, and deletes and boundary changes happen outside this module, so no cache key could be cleared on every write. It is one query per month shown, on the indexed `has_beginning`.
   """
@@ -498,7 +496,7 @@ defmodule Bonfire.Gatherings.Events do
     opts = to_options(opts)
     first = Date.beginning_of_month(month)
     time_zone = Bonfire.Social.FeedFilters.known_time_zone(opts[:time_zone])
-    feed_name = opts[:feed_name] || :custom
+    feed_name = opts[:feed_name] || :explore
     user = current_user(opts)
 
     filters =
