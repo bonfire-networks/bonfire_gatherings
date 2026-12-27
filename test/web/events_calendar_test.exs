@@ -121,7 +121,7 @@ defmodule Bonfire.Gatherings.Web.EventsCalendarTest do
     conn
     |> visit("/events")
     |> wait_async()
-    |> select("Sort", option: "Newest first")
+    |> click_button("[data-role=feed_order_option]", "Newest first")
     |> wait_async()
     # control: the group is there, with its event
     |> assert_has("[data-role=events_day_group] [data-id=event_preview]", text: "First Day Fair")

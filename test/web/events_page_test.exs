@@ -533,7 +533,8 @@ defmodule Bonfire.Gatherings.Web.EventsPageTest do
 
       popup = Floki.parse_fragment!(popup)
 
-      assert Floki.text(popup) == "Harvest SupperFish & Chips"
+      # the `<br>` between the event and its place reads as a newline
+      assert Floki.text(popup) == "Harvest Supper\nFish & Chips"
       assert Floki.find(popup, "img") == []
     end
 
