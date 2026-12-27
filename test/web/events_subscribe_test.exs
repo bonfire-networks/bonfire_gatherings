@@ -5,6 +5,7 @@ defmodule Bonfire.Gatherings.Web.EventsSubscribeTest do
   import Bonfire.Classify.Simulate
 
   alias Bonfire.Gatherings.Events
+  alias Bonfire.Gatherings.RSVPs
 
   @menu "[data-role=subscribe_in_calendar]"
 
@@ -63,10 +64,43 @@ defmodule Bonfire.Gatherings.Web.EventsSubscribeTest do
     assert copy_href(guest_html("/events")) =~ ~r{/feed/events/feed\.ics$}
   end
 
-  test "a signed-in viewer's link carries their token, and My events is their my feed",
+  test "a signed-in viewer gets distinct signed links for Discover and My events",
        %{account: account, me: me} do
     assert copy_href(user_html("/events", me, account)) =~ ~r{/feed/events/feed\.ics\?token=}
-    assert copy_href(user_html("/events/my", me, account)) =~ ~r{/feed/my/feed\.ics\?token=}
+
+    assert copy_href(user_html("/events/my", me, account)) =~
+             ~r{/feed/my_events/feed\.ics\?token=}
+  end
+
+  test "My events calendar tracks RSVPs to other hosts and excludes followed-only events",
+       %{account: account, me: me} do
+    host = fake_user!()
+    followed = fake_user!()
+    assert {:ok, _} = Bonfire.Social.Graph.Follows.follow(me, followed)
+    event!(followed, "Followed only")
+    going = event!(host, "Garden visit")
+    interested = event!(host, "Seed swap")
+    assert {:ok, _} = RSVPs.answer(me, going, :going)
+    assert {:ok, _} = RSVPs.answer(me, interested, :interested)
+
+    href = copy_href(user_html("/events/my", me, account))
+    calendar = fn -> conn() |> get(href) |> response(200) |> summaries() |> Enum.sort() end
+    assert calendar.() == ["Garden visit", "Harvest Supper", "Seed swap"]
+
+    assert {:ok, :interested} = RSVPs.remove(me, interested)
+    assert calendar.() == ["Garden visit", "Harvest Supper"]
+  end
+
+  test "the social calendar keeps followed events and its token cannot open My events", %{me: me} do
+    followed = fake_user!()
+    assert {:ok, _} = Bonfire.Social.Graph.Follows.follow(me, followed)
+    event!(followed, "Followed only")
+
+    path = Bonfire.UI.Social.FeedController.feed_path("ics", :my, %{}, current_user: me)
+    assert "Followed only" in (conn() |> get(path) |> response(200) |> summaries())
+
+    assert_raise Bonfire.Fail, fn -> get(conn(), "/feed/my_events/feed.ics") end
+    assert_raise Bonfire.Fail, fn -> get(conn(), String.replace(path, "/my/", "/my_events/")) end
   end
 
   test "a click on an item moves it to the top of the signed-in viewer's order", %{
@@ -103,7 +137,7 @@ defmodule Bonfire.Gatherings.Web.EventsSubscribeTest do
   test "a signed-in viewer's menu has Reset link last, which ends the older link and gives the menu a new one",
        %{account: account, me: me} do
     old_href = copy_href(user_html("/events/my", me, account))
-    assert old_href =~ ~r{/feed/my/feed\.ics\?token=}
+    assert old_href =~ ~r{/feed/my_events/feed\.ics\?token=}
     assert conn() |> get(old_href) |> response(200)
 
     session =

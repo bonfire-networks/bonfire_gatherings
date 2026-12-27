@@ -17,8 +17,8 @@ defmodule Bonfire.Gatherings.Web.WidgetEventsCalendarLive do
   @doc "The category or label groups the list is narrowed to (the page's `tags`), for the dots."
   prop tags, :any, default: nil
 
-  @doc "The feed the list comes from: `:custom` (Discover) or `:my` (My events)."
-  prop feed_name, :atom, default: :custom
+  @doc "The list's feed for the dots, one of `:explore`, `:following` or `:my_events`."
+  prop feed_name, :atom, default: :explore
 
   @doc "The calendar feed of what the page lists, `{feed_name, params}` (`Bonfire.Gatherings.Web.EventsLive.subscribe_feed/3`), for the \"Subscribe\" link in the header; none without it."
   prop subscribe_feed, :any, default: nil

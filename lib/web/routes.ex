@@ -33,30 +33,25 @@ defmodule Bonfire.Gatherings.Web.Routes do
         get("/events/:id/calendar.ics", CalendarController, :download)
       end
 
-      # the events of the people I follow and my own (signed in only), upcoming and past, with the same category and label pages as the list of all events
+      # Signed-in tabs keep the same category, label and view when switching between them.
       scope "/", Bonfire.Gatherings.Web do
         pipe_through(:browser)
         pipe_through(:user_required)
 
-        live("/events/my", EventsLive, :my, as: :events)
-        live("/events/my/past", EventsLive, :my_past, as: :events)
-        live("/events/my/map", EventsLive, :my_map, as: :events)
-        live("/events/my/category/:category_ref/map", EventsLive, :my_map, as: :events)
-        live("/events/my/label/:label_ref/map", EventsLive, :my_map, as: :events)
-
-        live("/events/my/category/:category_ref/label/:label_ref/map", EventsLive, :my_map,
-          as: :events
-        )
-
-        live("/events/my/category/:category_ref", EventsLive, :my, as: :events)
-        live("/events/my/category/:category_ref/past", EventsLive, :my_past, as: :events)
-        live("/events/my/label/:label_ref", EventsLive, :my, as: :events)
-        live("/events/my/label/:label_ref/past", EventsLive, :my_past, as: :events)
-        live("/events/my/category/:category_ref/label/:label_ref", EventsLive, :my, as: :events)
-
-        live("/events/my/category/:category_ref/label/:label_ref/past", EventsLive, :my_past,
-          as: :events
-        )
+        for {path, upcoming, past, map} <- [
+              {"/events/my", :my, :my_past, :my_map},
+              {"/events/following", :following, :following_past, :following_map}
+            ],
+            filter <- [
+              "",
+              "/category/:category_ref",
+              "/label/:label_ref",
+              "/category/:category_ref/label/:label_ref"
+            ] do
+          live(path <> filter, EventsLive, upcoming, as: :events)
+          live(path <> filter <> "/past", EventsLive, past, as: :events)
+          live(path <> filter <> "/map", EventsLive, map, as: :events)
+        end
       end
 
       # pages only guests can view

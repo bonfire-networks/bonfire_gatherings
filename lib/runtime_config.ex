@@ -22,6 +22,20 @@ defmodule Bonfire.Gatherings.RuntimeConfig do
     config :bonfire_common, Bonfire.Common.StartupTasks,
       run: [reserve_event_category_topics: Bonfire.Gatherings.EventCategories]
 
+    # The signed My events calendar and the page share a query. Leave the social :my feed alone.
+    config :bonfire_social, Bonfire.Social.Feeds,
+      feed_presets: [
+        my_events: %{
+          name: l("My events"),
+          built_in: true,
+          hidden: true,
+          exclude_from_nav: true,
+          current_user_required: true,
+          filters: %{object_types: ["Event"]},
+          base_query_fun: &Bonfire.Gatherings.Events.my_events_query/1
+        }
+      ]
+
     # what an answer to an event is called in notifications: its activity's verb is a plain join
     config :bonfire_social, Bonfire.Social.Activities,
       edge_experiences: %{
