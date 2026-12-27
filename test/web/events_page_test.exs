@@ -782,10 +782,14 @@ defmodule Bonfire.Gatherings.Web.EventsPageTest do
   } do
     conn
     |> visit("/events")
-    # with a timeout, as PhoenixTest only then reads the address changed while connecting
-    |> assert_path("/events/discover/past", timeout: 500)
+    # not `assert_path`: LiveView's test client drops an address changed while connecting (browsers follow it)
+    |> assert_has("[data-role=events_time]", text: "Past")
     |> assert_has("[data-id=flash_info]", text: "There are no upcoming events")
     |> assert_has("[data-id=events_empty]")
+
+    # a guest's page changes address with a redirect, as it never connects
+    assert conn() |> Phoenix.ConnTest.get("/events") |> Phoenix.ConnTest.redirected_to() ==
+             "/events/discover/past"
   end
 
   test "with no upcoming events, lists past ones, most recent first", %{conn: conn, me: me} do
@@ -1631,7 +1635,8 @@ defmodule Bonfire.Gatherings.Web.EventsPageTest do
       # control: Discover, with no upcoming events, goes to the past ones
       conn
       |> visit("/events/discover")
-      |> assert_path("/events/discover/past", timeout: 500)
+      |> assert_has("[data-role=events_time]", text: "Past")
+      |> assert_has("[data-id=event_preview]", text: "My Old Fair")
     end
 
     test "load more on My events lists the events after the first page, once each, in the order of their start dates",
