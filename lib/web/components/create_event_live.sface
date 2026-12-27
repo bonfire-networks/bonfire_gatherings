@@ -37,6 +37,7 @@
             <textarea
               id="event_description"
               name="post[post_content][html_body]"
+              data-insert-at-cursor
               rows="4"
               placeholder={l("What is it, and who is it for?")}
               class="textarea w-full border-divider bg-base-100"
