@@ -142,8 +142,8 @@ defmodule Bonfire.Gatherings.Web.EventsMapBoundsTest do
                |> List.first()
                |> Jason.decode!()
 
-      # one query to open (the page is rendered twice: for the browser's first load, and connected)
-      assert queries == 2
+      # one query to open: the page is rendered twice (for the browser's first load, and connected), and a signed-in viewer's events load only when connected
+      assert queries == 1
     end
 
     test "with a saved location: the events within the default radius, the map centred there at the radius' extent",
@@ -170,7 +170,7 @@ defmodule Bonfire.Gatherings.Web.EventsMapBoundsTest do
       assert_in_delta north - south, 2 * 50 * @km, 0.01
       assert east - west > north - south
 
-      assert queries == 2
+      assert queries == 1
     end
 
     test "with the radius set to Anywhere, a saved location does not narrow it", %{

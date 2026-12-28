@@ -75,6 +75,30 @@ defmodule Bonfire.Gatherings.FeedTimeSpanFilterTest do
     refute has?(current_and_upcoming, ctx.last_week, user)
   end
 
+  test "a day has what happens in it, not what ends at the midnight it starts, nor what starts at the midnight it ends",
+       %{user: user} do
+    day = Date.add(Date.utc_today(), 30)
+    midnight = &DateTime.new!(Date.add(day, &1), ~T[00:00:00], "Etc/UTC")
+    noon = &DateTime.new!(Date.add(day, &1), ~T[12:00:00], "Etc/UTC")
+
+    # with no end, it lasts until the end of its day
+    day_before = event!(user, "day before, no end", noon.(-1), nil)
+    until_midnight = event!(user, "until midnight", noon.(-1), midnight.(0))
+    over_midnight = event!(user, "over midnight", noon.(-1), noon.(0))
+    at_midnight = event!(user, "at its first moment", midnight.(0), midnight.(0))
+    all_day = event!(user, "all day", midnight.(0), nil)
+    in_day = event!(user, "in the day", noon.(0), nil)
+    next_day = event!(user, "all of the next day", midnight.(1), nil)
+
+    listed = feed(user, Bonfire.Social.FeedFilters.happening_dates(day, day, "Etc/UTC"))
+
+    for event <- [over_midnight, at_midnight, all_day, in_day],
+        do: assert(has?(listed, event, user))
+
+    for event <- [day_before, until_midnight, next_day],
+        do: refute(has?(listed, event, user))
+  end
+
   test "happening during a period (eg. this weekend, worked out by the UI in the viewer's time zone), including what started before it",
        ctx do
     %{user: user} = ctx

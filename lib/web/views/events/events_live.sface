@@ -1,22 +1,22 @@
 {!-- `!pt-0`: `.bonfire-wrapper` adds `p-card` unlayered, so a plain `pt-0` loses --}
 <section class="bonfire-wrapper page-panel flex flex-col gap-4 px-4 pb-4 !pt-0">
-  {!-- all known events, or (signed in) those of the people I follow and my own; each keeps the time (upcoming or past) and the category or label being viewed --}
+  {!-- Each tab keeps the current time, category, label and map view. --}
   {!-- on a phone the controls go to a line of their own above the tabs, so the tabs stay on the row's border --}
   <div class="-mx-4 px-4 border-b border-divider flex flex-wrap items-center justify-between gap-x-4">
     <div role="tablist" data-role="events_tabs" class="tabs tabs-border">
-      <LinkLive
-        to={filter_path(@category_ref, @label_ref, @time, false, map_view?(@live_action))}
-        replace
-        class={"tab", "tab-active": not @my}
-        opts={role: "tab", "aria-selected": to_string(not @my)}
-      >{l("Discover")}</LinkLive>
-      <LinkLive
-        :if={current_user_id(@__context__)}
-        to={filter_path(@category_ref, @label_ref, @time, true, map_view?(@live_action))}
-        replace
-        class={"tab", "tab-active": @my}
-        opts={role: "tab", "aria-selected": to_string(@my)}
-      >{l("My events")}</LinkLive>
+      {#for {feed_name, label} <- tabs(current_user_id(@__context__))}
+        <LinkLive
+          to={@category_ref
+          |> filter_path(@label_ref, @time, feed_name, map_view?(@live_action))
+          |> with_query(Map.take(@address_query, ["layout"]))}
+          replace
+          class={"tab", "tab-active": active_tab?(feed_name, @event_feed, @live_action, @loading)}
+          opts={
+            role: "tab",
+            "aria-selected": to_string(active_tab?(feed_name, @event_feed, @live_action, @loading))
+          }
+        >{label}</LinkLive>
+      {/for}
     </div>
     <div class="flex items-center gap-1 max-sm:order-first max-sm:w-full max-sm:justify-end max-sm:pt-2">
       {!-- upcoming or past; none on the map, which shows upcoming events only --}
@@ -33,35 +33,51 @@
       >
         {!-- no `label`, so screen readers announce the value --}
         <:trigger>
-          <span>{if @time == :past, do: l("Past"), else: l("Upcoming")}</span>
+          <span>{time_label(@time, @address_query)}</span>
           <#Icon iconify="carbon:chevron-down" class="size-3 opacity-60" />
         </:trigger>
         <nav data-role="events_time_menu" class="flex flex-col" aria-label={l("When")}>
           <LinkLive
-            to={@base_path}
+            to={with_query(@base_path, Map.take(@address_query, ["layout"]))}
             replace
             class="flex min-h-9 items-center justify-between gap-3 rounded-selector px-2.5 text-sm text-base-content hover:bg-fill"
-            opts={"aria-current": if(@time == :upcoming, do: "page")}
+            opts={"aria-current": if(@time == :upcoming and not @address_dates, do: "page")}
           >
             <span>{l("Upcoming")}</span>
-            <#Icon :if={@time == :upcoming} iconify="ph:check" class="size-4 text-primary" />
+            <#Icon
+              :if={@time == :upcoming and not @address_dates}
+              iconify="ph:check"
+              class="size-4 text-primary"
+            />
           </LinkLive>
           <LinkLive
-            to={@base_path <> "/past"}
+            to={with_query(@base_path <> "/past", Map.take(@address_query, ["layout"]))}
             replace
             class="flex min-h-9 items-center justify-between gap-3 rounded-selector px-2.5 text-sm text-base-content hover:bg-fill"
-            opts={"aria-current": if(@time == :past, do: "page")}
+            opts={"aria-current": if(@time == :past and not @address_dates, do: "page")}
           >
             <span>{l("Past")}</span>
-            <#Icon :if={@time == :past} iconify="ph:check" class="size-4 text-primary" />
+            <#Icon
+              :if={@time == :past and not @address_dates}
+              iconify="ph:check"
+              class="size-4 text-primary"
+            />
           </LinkLive>
         </nav>
       </Dropdown>
       <Bonfire.Gatherings.Web.EventsLayoutSwitchLive
         value={layout_form(@event_preview, @live_action)[:layout].value}
-        maps={@maps_enabled && !!current_user_id(@__context__)}
-        filters={inline_filters?(@live_action, @event_preview)}
+        maps={@maps_enabled}
+        filters={!!current_user_id(@__context__) and inline_filters?(@live_action, @event_preview)}
         filters_open={@filters_open}
+        links={layout_links(
+          @category_ref,
+          @label_ref,
+          @time,
+          @event_feed,
+          @address_query,
+          is_nil(current_user_id(@__context__))
+        )}
       />
     </div>
   </div>
@@ -73,10 +89,10 @@
   >
     <StatefulComponent
       module={maybe_component(Bonfire.UI.Social.WidgetCustomizeFeedLive, @__context__)}
-      {...customize_props(@time, @my, @filters, map_view?(@live_action))}
+      {...customize_props(@time, @event_feed, @filters, map_view?(@live_action))}
     />
     {!-- the tile and map views have no sidebar, so the calendar feed's button comes here too, under the filters --}
-    {#case subscribe_feed(@my, @category_ref, @label_ref)}
+    {#case subscribe_feed(@event_feed, @category_ref, @label_ref)}
       {#match {feed_name, params}}
         <StatefulComponent
           module={Bonfire.Gatherings.Web.WidgetEventsSubscribeLive}
@@ -85,6 +101,7 @@
           params={params}
           placement={:panel}
         />
+      {#match _}
     {/case}
   </div>
 
@@ -111,8 +128,14 @@
     role="search"
     phx-change="search"
     phx-submit="search"
+    action={if is_nil(current_user_id(@__context__)), do: @base_path}
+    method={if is_nil(current_user_id(@__context__)), do: "get"}
     class={"min-w-0", hidden: current_user_id(@__context__) && is_nil(@search)}
   >
+    {!-- what a guest's address holds, as sending the form replaces it --}
+    {#for {name, value} when not is_nil(value) <- Map.delete(@address_query, "search")}
+      <input type="hidden" name={name} value={value}>
+    {/for}
     <label
       for="events_search_input"
       class="input h-9 border-0 bg-fill flex items-center gap-2 w-full text-sm"
@@ -146,7 +169,10 @@
     >
       {!-- to the same list (upcoming or past) of each category --}
       <LinkLive
-        to={filter_path(nil, @label_ref, @time, @my, map_view?(@live_action))}
+        to={with_query(
+          filter_path(nil, @label_ref, @time, @event_feed, map_view?(@live_action)),
+          Map.delete(@address_query, "search")
+        )}
         class={
           "shrink-0 inline-flex items-center gap-1.5 h-9 px-3.5 rounded-full text-sm font-medium transition-colors",
           "bg-fill text-base-content": is_nil(@selected_category_id),
@@ -188,7 +214,10 @@
             <ul class="dropdown-content menu bg-base-100 rounded-box z-10 w-52 p-2 shadow">
               {#for item <- [category | subtopics]}
                 <li>
-                  <LinkLive to={filter_path(chip_ref(item), @label_ref, @time, @my, map_view?(@live_action))}>
+                  <LinkLive to={with_query(
+                    filter_path(chip_ref(item), @label_ref, @time, @event_feed, map_view?(@live_action)),
+                    Map.delete(@address_query, "search")
+                  )}>
                     {e(item, :profile, :name, nil) || e(item, :character, :username, nil)}
                   </LinkLive>
                 </li>
@@ -197,7 +226,10 @@
           </details>
         {#else}
           <LinkLive
-            to={filter_path(chip_ref(category), @label_ref, @time, @my, map_view?(@live_action))}
+            to={with_query(
+              filter_path(chip_ref(category), @label_ref, @time, @event_feed, map_view?(@live_action)),
+              Map.delete(@address_query, "search")
+            )}
             class={
               chip_swatch_class(category),
               "shrink-0 inline-flex items-center gap-1.5 h-9 px-3.5 rounded-full text-sm font-medium transition-colors",
@@ -223,7 +255,10 @@
   >
     {#for label <- label_chips(@category_chips.result)}
       <LinkLive
-        to={filter_path(@category_ref, chip_ref(label), @time, @my, map_view?(@live_action))}
+        to={with_query(
+          filter_path(@category_ref, chip_ref(label), @time, @event_feed, map_view?(@live_action)),
+          Map.delete(@address_query, "search")
+        )}
         class={
           "badge badge-sm gap-1 transition-colors",
           "badge-primary": @selected_label_id == id(label),
@@ -242,9 +277,23 @@
     {/for}
   </div>
 
-  {!-- the map page: the listed events' places, each popup with its name, place and link --}
-  {!-- (where maps are not set up, `MapLive` says so) --}
-  {#if map_view?(@live_action)}
+  <LinkLive
+    :if={@events == [] and not @loading and (@category_ref || @label_ref)}
+    class="link text-sm"
+    to={with_query(
+      filter_path(nil, nil, @time, @event_feed, map_view?(@live_action)),
+      Map.delete(@address_query, "search")
+    )}
+  >{l("All categories and labels")}</LinkLive>
+
+  {#if @loading}
+    <div data-id="events_loading" class="flex items-center justify-center py-12" role="status">
+      <span class="loading loading-ring loading-md" />
+      <span class="sr-only">{l("Loading...")}</span>
+    </div>
+    {!-- the map page: the listed events' places, each popup with its name, place and link --}
+    {!-- (where maps are not set up, `MapLive` says so) --}
+  {#elseif map_view?(@live_action)}
     <div data-id="events_map" class="h-[70vh] rounded-box overflow-hidden border border-divider">
       <StatefulComponent
         module={maybe_component(Bonfire.Geolocate.MapLive, @__context__)}
@@ -260,14 +309,28 @@
   {#elseif @events == []}
     <div data-id="events_empty" class="text-center text-muted py-8">
       <p class="font-medium text-base-content">
-        {if @time == :past, do: l("No past events"), else: l("No upcoming events")}
+        {cond do
+          @address_dates -> l("No events on these dates")
+          @time == :past -> l("No past events")
+          true -> l("No upcoming events")
+        end}
       </p>
-      <p class="text-sm mt-1">{l("Events from people you follow and federated platforms like Mobilizon will appear here.")}</p>
+      <p class="text-sm mt-1">
+        {#case @event_feed}
+          {#match :my_events}
+            {l("Events you organise or mark as Going or Interested will appear here.")}
+          {#match :following}
+            {l("Events posted or shared by accounts you follow will appear here.")}
+          {#match :explore}
+            {l("Events from people you follow and federated platforms like Mobilizon will appear here.")}
+        {/case}
+      </p>
     </div>
   {#else}
     {!-- a heading per day (sticky, so the day stays in sight while scrolling through it), the cards under it showing only their times --}
-    {#for {day, day_events} <- by_day(@events, sorted_by_start?(@time, @filters))}
+    {#for groups <- [by_day(@events, sorted_by_start?(@time, @filters))], {day, day_events} <- groups}
       <section
+        id={if day, do: group_anchor(day_events, groups)}
         data-role="events_day_group"
         data-date={if day, do: day_date(List.first(day_events))}
         class="relative flex flex-col gap-3"
@@ -290,12 +353,19 @@
           {!-- as tiles in a grid (`EventTileLive`, which a feed can use too, as its `custom_preview`), two per row from large phones (400px wide), three from tablets (`md`, where the left sidebar is a drawer, so the tiles have the whole width) --}
           <div data-id="events_grid" class="grid grid-cols-1 min-[350px]:grid-cols-2 md:grid-cols-3 gap-4">
             {#for event <- day_events}
-              <StatelessComponent
-                module={@event_preview}
+              <Bonfire.UI.Common.PreviewCardLive
+                card_id={"events_page_card_#{id(event)}"}
                 object={event}
-                date_in_heading
-                exclude_category_id={@selected_category_id}
-              />
+                role="event_card"
+                class="h-full cursor-pointer"
+              >
+                <StatelessComponent
+                  module={@event_preview}
+                  object={event}
+                  date_in_heading
+                  exclude_category_id={@selected_category_id}
+                />
+              </Bonfire.UI.Common.PreviewCardLive>
             {/for}
           </div>
         {#else}
@@ -313,13 +383,20 @@
               exclude_category_id={@selected_category_id}
             /> --}
                 {!-- a row: a square cover, its text beside it --}
-                <StatelessComponent
-                  module={@event_preview}
+                <Bonfire.UI.Common.PreviewCardLive
+                  card_id={"events_page_card_#{id(event)}"}
                   object={event}
-                  primary_image={primary_image}
-                  date_in_heading
-                  exclude_category_id={@selected_category_id}
-                />
+                  role="event_card"
+                  class="cursor-pointer"
+                >
+                  <StatelessComponent
+                    module={@event_preview}
+                    object={event}
+                    primary_image={primary_image}
+                    date_in_heading
+                    exclude_category_id={@selected_category_id}
+                  />
+                </Bonfire.UI.Common.PreviewCardLive>
                 {!-- <StatelessComponent
                   :if={media != []}
                   module={maybe_component(Bonfire.UI.Social.Activity.MediaLive, @__context__)}
@@ -333,10 +410,28 @@
       </section>
     {/for}
 
-    {#if e(@page_info, :end_cursor, nil)}
-      <button type="button" phx-click="load_more" class="btn btn-ghost btn-sm self-center">
-        {l("Load more")}
-      </button>
-    {/if}
+    {#case e(@page_info, :end_cursor, nil)}
+      {#match nil}
+      {#match cursor}
+        {!-- a button, or a link to the next events for a guest --}
+        <Phoenix.Component.dynamic_tag
+          {...if current_user_id(@__context__),
+            do: [tag_name: "button", type: "button", "phx-click": "load_more"],
+            else: [
+              tag_name: "a",
+              rel: "nofollow",
+              href:
+                with_query(
+                  filter_path(@category_ref, @label_ref, @time, @event_feed),
+                  @address_query,
+                  %{"after" => cursor}
+                )
+            ]}
+          data-role="events_load_more"
+          class="btn btn-ghost btn-sm self-center"
+        >
+          {l("Load more")}
+        </Phoenix.Component.dynamic_tag>
+    {/case}
   {/if}
 </section>

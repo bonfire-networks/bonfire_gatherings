@@ -77,12 +77,12 @@ defmodule Bonfire.Gatherings.Web.EventsNearbyDefaultTest do
 
       # control: no saved location, no filter
       viewer!()
-      |> page("/events")
+      |> page("/events/discover")
       |> assert_has("[data-id=event_preview]", text: "Far Moor")
       |> assert_has("[data-id=event_preview]", text: "Near Barn")
 
       located()
-      |> page("/events")
+      |> page("/events/discover")
       |> assert_has("[data-id=event_preview]", text: "Near Barn")
       |> assert_has("[data-id=event_preview]", text: "Mid Hall")
       |> assert_has("[data-id=event_preview]", text: "Online Chat")
@@ -98,7 +98,7 @@ defmodule Bonfire.Gatherings.Web.EventsNearbyDefaultTest do
       north!(user, "My Far Gig", 80)
 
       user
-      |> page("/events")
+      |> page("/events/discover")
       |> refute_has("[data-id=event_preview]", text: "My Far Gig")
 
       user
@@ -111,7 +111,7 @@ defmodule Bonfire.Gatherings.Web.EventsNearbyDefaultTest do
       events!(creator)
 
       located([{[Bonfire.Gatherings.Events, :default_nearby_radius], "anywhere"}])
-      |> page("/events")
+      |> page("/events/discover")
       |> assert_has("[data-id=event_preview]", text: "Far Moor")
       |> assert_has("[data-id=event_preview]", text: "Near Barn")
     end
@@ -120,7 +120,7 @@ defmodule Bonfire.Gatherings.Web.EventsNearbyDefaultTest do
       events!(creator)
 
       located([{[Bonfire.Gatherings.Events, :default_nearby_radius], "10"}])
-      |> page("/events")
+      |> page("/events/discover")
       |> assert_has("[data-id=event_preview]", text: "Near Barn")
       |> assert_has("[data-id=event_preview]", text: "Online Chat")
       |> refute_has("[data-id=event_preview]", text: "Mid Hall")
@@ -134,7 +134,7 @@ defmodule Bonfire.Gatherings.Web.EventsNearbyDefaultTest do
         {:measurement_units, :imperial},
         {[Bonfire.Gatherings.Events, :default_nearby_radius], "25"}
       ])
-      |> page("/events")
+      |> page("/events/discover")
       |> assert_has("[data-id=event_preview]", text: "Mid Hall")
       |> refute_has("[data-id=event_preview]", text: "Out Hall")
       |> assert_has("[data-row=nearby] [data-role=row_value]", text: "25 mi")
@@ -153,7 +153,7 @@ defmodule Bonfire.Gatherings.Web.EventsNearbyDefaultTest do
       |> select("Events near me", option: "Anywhere")
 
       user
-      |> page("/events")
+      |> page("/events/discover")
       |> assert_has("[data-id=event_preview]", text: "Far Moor")
     end
   end
@@ -176,12 +176,12 @@ defmodule Bonfire.Gatherings.Web.EventsNearbyDefaultTest do
       user = located()
 
       user
-      |> page("/events")
+      |> page("/events/discover")
       |> choose_radius("10")
       |> refute_has("[data-id=event_preview]", text: "Mid Hall")
 
       user
-      |> page("/events")
+      |> page("/events/discover")
       |> assert_has("[data-id=event_preview]", text: "Near Barn")
       |> refute_has("[data-id=event_preview]", text: "Mid Hall")
       |> assert_has("[data-row=nearby] [data-role=row_value]", text: "10 km")
@@ -189,7 +189,7 @@ defmodule Bonfire.Gatherings.Web.EventsNearbyDefaultTest do
       |> assert_has("[data-id=event_preview]", text: "Far Moor")
 
       user
-      |> page("/events")
+      |> page("/events/discover")
       |> assert_has("[data-id=event_preview]", text: "Far Moor")
     end
 
@@ -203,7 +203,7 @@ defmodule Bonfire.Gatherings.Web.EventsNearbyDefaultTest do
       |> choose_radius("10")
 
       user
-      |> page("/events")
+      |> page("/events/discover")
       |> assert_has("[data-id=event_preview]", text: "Mid Hall")
       |> assert_has("[data-row=nearby] [data-role=row_value]", text: "50 km")
     end
