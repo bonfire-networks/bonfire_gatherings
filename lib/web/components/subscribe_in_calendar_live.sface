@@ -1,1 +1,1 @@
-<CalendarMenuItemsLive id={@id} entries={entries(@url, @feed_name, @__context__)} />
+<CalendarMenuItemsLive id={@id} as={@as} entries={entries(@url, @feed_name, @__context__, @as)} />

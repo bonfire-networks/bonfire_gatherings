@@ -14,6 +14,9 @@ defmodule Bonfire.Gatherings.Web.CalendarMenuItemsLive do
   @doc "A DOM id the ids of the items that need one start with (the \"Copy link\" item, whose hook needs it): unique on the page, as the menu's own id is."
   prop id, :string, required: true
 
+  @doc "`:menu` (default) for `<li>` items, or `:buttons` for a button per provider, with a dropdown for each group, for a caller that has room to show them all (the \"Subscribe to this feed\" modal)."
+  prop as, :atom, default: :menu, values: [:menu, :buttons]
+
   @doc """
   Groups `[{provider, href}]` for display, as `{nil, [item]}` for an item of its own or `{group, items}` for a submenu, which sits where its first item is. Keeps the order given.
   """
@@ -57,5 +60,24 @@ defmodule Bonfire.Gatherings.Web.CalendarMenuItemsLive do
     if current_user_id(context),
       do: base ++ ["phx-click": "Bonfire.Gatherings:calendar_used", "phx-value-id": provider.id],
       else: base
+  end
+
+  # not from the item's position, which changes as the viewer's last used calendar moves first
+  defp group_id(id, group), do: "#{id}_group_#{:erlang.phash2(group)}"
+
+  defp button_class, do: "btn btn-sm border-0 bg-fill hover:bg-fill-strong gap-2 font-medium"
+
+  # one literal name per icon, since a name from a variable renders nothing
+  defp provider_icon(assigns) do
+    ~F"""
+    {#case @provider}
+      {#match %{id: :google}}
+        <#Icon iconify="ph:google-logo" class="size-4" />
+      {#match %{group: "Outlook"}}
+        <#Icon iconify="ph:microsoft-outlook-logo" class="size-4" />
+      {#match _}
+        <#Icon iconify="ph:calendar-blank" class="size-4" />
+    {/case}
+    """
   end
 end

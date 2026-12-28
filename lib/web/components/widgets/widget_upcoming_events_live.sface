@@ -17,13 +17,11 @@
             {/for}
           </div>
         {#match :agenda}
-          <ol data-variant="agenda" class="divide-hair divide-divider">
+          {!-- `widget-body` takes the gutter of a main area or an embed; a sidebar's card has its own padding --}
+          <ol data-variant="agenda" data-role="widget-body" class="widget-rows">
             {#for event <- events}
               <li class="group">
-                <LinkLive
-                  to={path(event)}
-                  class="flex items-center gap-4 px-4 py-3 transition-colors hover:bg-fill focus-visible:bg-fill"
-                >
+                <LinkLive to={path(event)} class="widget-row">
                   {!-- keeps the column when an event has no start --}
                   <div class="shrink-0 w-14">
                     <Bonfire.Gatherings.Web.Preview.EventDateChipLive
@@ -68,10 +66,6 @@
                       {l("Hosted by %{name}", name: Bonfire.Gatherings.Web.Preview.EventLive.host_or_creator_name(event))}
                     </p>
                   </div>
-                  <#Icon
-                    iconify="ph:arrow-up-right"
-                    class="size-4 text-muted opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100"
-                  />
                 </LinkLive>
               </li>
             {/for}

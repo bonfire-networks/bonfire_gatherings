@@ -19,10 +19,22 @@ defmodule Bonfire.Gatherings.Web.SubscribeInCalendarLive do
   @doc "A DOM id unique on the page, which the ids of the items that need one start with."
   prop id, :string, required: true
 
+  @doc "How the items show, as in `Bonfire.Gatherings.Web.CalendarMenuItemsLive`. With `:buttons` there is no \"Copy link\" item, as the caller has its own beside the heading, and the `webcal:` item is called \"This device\"."
+  prop as, :atom, default: :menu, values: [:menu, :buttons]
+
   @doc "The items as `Bonfire.Gatherings.Web.CalendarMenuItemsLive` takes them."
-  def entries(url, feed_name, context),
+  def entries(url, feed_name, context, as \\ :menu),
     do:
       url
       |> Calendar.subscribe_links(CalendarFeed.name(feed_name), context)
+      |> items_as(as)
       |> CalendarMenuItemsLive.group()
+
+  defp items_as(items, :buttons) do
+    for {%{id: id} = provider, href} <- items, id != :copy do
+      if id == :ics, do: {Map.put(provider, :label, l("This device")), href}, else: {provider, href}
+    end
+  end
+
+  defp items_as(items, _menu), do: items
 end

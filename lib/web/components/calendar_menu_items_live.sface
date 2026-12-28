@@ -1,18 +1,51 @@
-{#for {group, items} <- @entries}
-  {#if group}
-    <li>
-      <details data-role="add_group">
-        <summary>{group}</summary>
-        <ul>
+{#if @as == :buttons}
+  <div class="flex flex-wrap gap-2">
+    {#for {group, items} <- @entries}
+      {#if group}
+        {!-- `top_layer`: a modal's box clips what overflows it --}
+        <Dropdown
+          id={group_id(@id, group)}
+          top_layer
+          position="bottom-start"
+          trigger_class={button_class()}
+          wrapper_opts={["data-role": "add_group"]}
+        >
+          <:trigger>
+            <.provider_icon provider={items |> List.first() |> elem(0)} />
+            {group}
+            <#Icon iconify="ph:caret-down-bold" class="size-3" />
+          </:trigger>
           {#for {provider, href} <- items}
             <li><a {...item_attrs(provider, href, @__context__, @id)}>{Calendar.provider_name(provider)}</a></li>
           {/for}
-        </ul>
-      </details>
-    </li>
-  {#else}
-    {#for {provider, href} <- items}
-      <li><a {...item_attrs(provider, href, @__context__, @id)}>{Calendar.provider_name(provider)}</a></li>
+        </Dropdown>
+      {#else}
+        {#for {provider, href} <- items}
+          <a class={button_class()} {...item_attrs(provider, href, @__context__, @id)}>
+            <.provider_icon provider={provider} />
+            {Calendar.provider_name(provider)}
+          </a>
+        {/for}
+      {/if}
     {/for}
-  {/if}
-{/for}
+  </div>
+{#else}
+  {#for {group, items} <- @entries}
+    {#if group}
+      <li>
+        <details data-role="add_group">
+          <summary>{group}</summary>
+          <ul>
+            {#for {provider, href} <- items}
+              <li><a {...item_attrs(provider, href, @__context__, @id)}>{Calendar.provider_name(provider)}</a></li>
+            {/for}
+          </ul>
+        </details>
+      </li>
+    {#else}
+      {#for {provider, href} <- items}
+        <li><a {...item_attrs(provider, href, @__context__, @id)}>{Calendar.provider_name(provider)}</a></li>
+      {/for}
+    {/if}
+  {/for}
+{/if}
