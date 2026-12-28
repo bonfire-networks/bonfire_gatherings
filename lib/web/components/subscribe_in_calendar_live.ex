@@ -32,7 +32,9 @@ defmodule Bonfire.Gatherings.Web.SubscribeInCalendarLive do
 
   defp items_as(items, :buttons) do
     for {%{id: id} = provider, href} <- items, id != :copy do
-      if id == :ics, do: {Map.put(provider, :label, l("This device")), href}, else: {provider, href}
+      if id == :ics,
+        do: {Map.put(provider, :label, l("This device")), href},
+        else: {provider, href}
     end
   end
 
