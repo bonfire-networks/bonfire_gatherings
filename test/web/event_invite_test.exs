@@ -209,11 +209,15 @@ defmodule Bonfire.Gatherings.Web.EventInviteTest do
         |> element("[data-role=rsvp_row] [data-role=invite_action] button")
         |> render_click()
 
+        assert has_element?(view, "[data-role=contact_picker_submit][disabled]")
+        refute has_element?(view, "[data-role=invite_picker] h3")
+
         view
         |> Phoenix.LiveViewTest.with_target("[data-role=invite_picker]")
         |> render_click("toggle", %{"id" => id(friend), "name" => "Friend", "type" => "user"})
 
         assert has_element?(view, "[data-role=contact_picker_selected]", "Friend")
+        refute has_element?(view, "[data-role=contact_picker_submit][disabled]")
 
         view |> element("[data-role=contact_picker_submit]") |> render_click()
 
