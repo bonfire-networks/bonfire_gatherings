@@ -17,14 +17,14 @@ defmodule Bonfire.Gatherings.Web.NewEventButtonLive do
     description: l("Users can create events on this instance."),
     scopes: [:instance],
     type: :boolean,
-    default: false
+    default: true
   )
 
-  @doc "The instance toggle, off by default. Read on every composer render, so from Config (one key), where instance settings are mirrored, rather than `Settings.get/3`, which copies all of the app's config each time."
+  @doc "The instance toggle, on by default. Read on every composer render, so from Config (one key), where instance settings are mirrored, rather than `Settings.get/3`, which copies all of the app's config each time."
   def local_creation? do
     # require Bonfire.Common.Settings
     # Bonfire.Common.Settings.get([Bonfire.Gatherings.Events, :local_creation], false, :instance) == true
     require Bonfire.Common.Config
-    Bonfire.Common.Config.get([Bonfire.Gatherings.Events, :local_creation], false) == true
+    Bonfire.Common.Config.get([Bonfire.Gatherings.Events, :local_creation], true) == true
   end
 end
