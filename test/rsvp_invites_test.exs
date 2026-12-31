@@ -9,9 +9,10 @@ defmodule Bonfire.Gatherings.RSVPInvitesTest do
   alias Bonfire.Common.Repo
   alias Bonfire.Common.Settings
   alias Bonfire.Gatherings.Events
-  alias Bonfire.Gatherings.RSVP.{Going, Invited}
+  alias Bonfire.Gatherings.RSVP.Going
   alias Bonfire.Gatherings.RSVPs
   alias Bonfire.Gatherings.WhoCanInvite
+  alias Bonfire.Invite.Links.Invited
 
   defp event!(user, opts \\ []) do
     {:ok, event} =
@@ -150,6 +151,25 @@ defmodule Bonfire.Gatherings.RSVPInvitesTest do
       assert {:ok, %Invited{id: ^id}} = RSVPs.invite(organiser, invitee, event)
 
       assert [_] = invited_edges(invitee, event)
+    end
+
+    test "is counted only if it is new, and not for someone who has answered", %{
+      organiser: organiser,
+      invitee: invitee
+    } do
+      event = open_event!(organiser)
+      [other, going] = for _ <- 1..2, do: fake_user!(fake_account!())
+      assert {:ok, %Going{}} = RSVPs.answer(going, event, :going)
+
+      invite = fn people ->
+        Bonfire.Invite.Links.Invitations.invite_all(organiser, event, %{
+          "people" => Enum.map(people, & &1.id)
+        })
+      end
+
+      assert {1, []} = invite.([invitee])
+      assert {1, []} = invite.([invitee, other, going])
+      assert {0, []} = invite.([invitee, other, going])
     end
 
     test "to oneself is refused", %{organiser: organiser} do

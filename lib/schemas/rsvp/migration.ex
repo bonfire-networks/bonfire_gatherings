@@ -5,7 +5,8 @@ defmodule Bonfire.Gatherings.RSVP.Migration do
   import Bonfire.Data.Edges.Edge.Migration
   import Bonfire.Data.Edges.EdgeTotal.Migration
   alias Bonfire.Gatherings.RSVPs
-  alias Bonfire.Gatherings.RSVP.{Going, Interested, Invited, NotGoing}
+  alias Bonfire.Gatherings.RSVP.{Going, Interested, NotGoing}
+  alias Bonfire.Invite.Links.Invited
 
   @unique_index_name "gatherings_rsvp"
 

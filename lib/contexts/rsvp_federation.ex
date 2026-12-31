@@ -185,10 +185,10 @@ defmodule Bonfire.Gatherings.RSVPs.Federation do
       {:ok, event} ->
         # what is returned is linked to the `Invite`: the invitation recorded (never an earlier answer, which has its own activity), else the event it holds
         data
-        |> local_invitees()
+        |> Bonfire.Invite.Links.Invitations.local_invitees()
         |> Enum.map(&RSVPs.record_invitation(inviter, &1, event))
         |> Enum.find_value({:ok, event}, fn
-          {:ok, %Bonfire.Gatherings.RSVP.Invited{}} = invited -> invited
+          {:ok, %Bonfire.Invite.Links.Invited{}} = invited -> invited
           _ -> nil
         end)
 
@@ -344,22 +344,6 @@ defmodule Bonfire.Gatherings.RSVPs.Federation do
 
       local_event(object)
     end
-  end
-
-  # our people an activity is addressed to by name
-  defp local_invitees(data) do
-    base_url = Bonfire.Common.URIs.base_url()
-
-    ["to", "cc", "bto", "bcc", "audience"]
-    |> Enum.flat_map(&List.wrap(data[&1]))
-    |> Enum.filter(&(is_binary(&1) and String.starts_with?(&1, base_url)))
-    |> Enum.uniq()
-    |> Enum.flat_map(fn ap_id ->
-      case Bonfire.Me.Users.by_ap_id(ap_id) do
-        {:ok, user} -> [user]
-        _ -> []
-      end
-    end)
   end
 
   # the event an answer is about: what it names is the event, or an `Invite` of it that we sent to the person answering

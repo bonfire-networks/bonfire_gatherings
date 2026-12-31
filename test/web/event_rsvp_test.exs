@@ -104,9 +104,11 @@ defmodule Bonfire.Gatherings.Web.EventRsvpTest do
     |> click_button("[data-role=rsvp_going]", "Going")
     |> assert_has("[data-role=rsvp_status][data-state=going]")
     |> refute_has("#{boost}[data-boosted]")
-    |> click_button(boost, "Boost")
+    |> assert_has(boost, text: "Boost", count: 2)
+    |> click_button("[data-role=rsvp_row] #{boost}", "Boost")
     |> wait_async()
-    |> assert_has("#{boost}[data-boosted]", text: "Boosted")
+    # both the menu in the answer row and the event's own know
+    |> assert_has("#{boost}[data-boosted]", text: "Boosted", count: 2)
     |> refute_has("[data-id=flash_error]", text: "already boosted")
 
     assert Bonfire.Social.Boosts.boosted?(user, event)
@@ -486,6 +488,29 @@ defmodule Bonfire.Gatherings.Web.EventRsvpTest do
       assert :going = RSVPs.my_answer(user, ask)
     end
 
+    test "the organiser sees who was invited and hasn't answered, until they do", %{
+      conn: organiser_conn,
+      organiser: organiser,
+      ask: ask
+    } do
+      {invitee, conn} = signed_in()
+      assert {:ok, _} = RSVPs.invite(organiser, invitee, ask)
+
+      organiser_conn
+      |> open(ask)
+      |> assert_has("[data-role=invited_people]", text: invitee.profile.name)
+
+      # not even to someone invited
+      conn |> open(ask) |> refute_has("[data-role=invited_people]")
+
+      assert {:ok, _} = RSVPs.answer(invitee, ask, :not_going, [])
+
+      organiser_conn
+      |> open(ask)
+      |> assert_has("[data-role=rsvp_list_not_going]", text: invitee.profile.name)
+      |> refute_has("[data-role=invited_people]")
+    end
+
     test "someone else sees no requests", %{ask: ask} do
       {user, conn} = signed_in()
       conn |> open(ask) |> click_button("[data-role=rsvp_going]", "Ask to attend")
@@ -768,7 +793,7 @@ defmodule Bonfire.Gatherings.Web.EventRsvpTest do
     |> refute_has("[data-role=rsvp_list_going]", text: interested.profile.name)
   end
 
-  test "the answer buttons open no menu, and Boost is only on the activity's own button",
+  test "the answer buttons open no menu, and Boost is only in the Share menus",
        %{event: event} do
     {_user, conn} = signed_in()
 
@@ -776,8 +801,11 @@ defmodule Bonfire.Gatherings.Web.EventRsvpTest do
     |> open(event)
     |> assert_has("[data-role=event_rsvp] button[data-role=rsvp_going]", count: 1)
     |> refute_has("[data-role=event_rsvp] button.tooltip-button[data-role^=rsvp_]")
-    |> refute_has("[data-role=event_rsvp] [phx-click^='Bonfire.Social.Boosts']")
-    |> assert_has("[data-role=boost_enabled]")
+    |> refute_has("[data-role^=rsvp_][phx-click^='Bonfire.Social.Boosts']")
+    |> assert_has("[data-role=event_rsvp] [data-role=share_menu] [data-role=boost_enabled]",
+      count: 1
+    )
+    |> assert_has("[data-role=share_menu] [data-role=boost_enabled]", count: 2)
   end
 
   test "Hide is offered once the viewer is not going, and hides the event", %{event: event} do

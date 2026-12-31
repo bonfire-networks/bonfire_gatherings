@@ -1,6 +1,7 @@
 defmodule Bonfire.Gatherings.Web.EventInviteTest do
   @moduledoc "The Invite action on an event (in its boost menu and in the answer box), the picker it opens, and the \"Who can invite\" choice on the create form."
   use Bonfire.Gatherings.ConnCase, async: false
+  use Repatch.ExUnit
   use Bonfire.Common.Utils
 
   import Phoenix.LiveViewTest,
@@ -53,6 +54,10 @@ defmodule Bonfire.Gatherings.Web.EventInviteTest do
     event
   end
 
+  defp invite_only_instance! do
+    Repatch.patch(Bonfire.Me.Accounts, :instance_is_invite_only?, [mode: :shared], fn -> true end)
+  end
+
   defp signed_in do
     account = fake_account!()
     user = fake_user!(account)
@@ -102,7 +107,7 @@ defmodule Bonfire.Gatherings.Web.EventInviteTest do
       |> assert_has("[data-role=rsvp_row] [data-role=add_to_calendar]")
       |> unwrap(fn view ->
         view
-        |> element("[data-role=rsvp_row] [data-role=invite_action] button")
+        |> element("[data-role=rsvp_row] [data-role=invite_action][data-in=rsvp_row] button")
         |> render_click()
 
         assert has_element?(view, "[data-role=invite_picker]")
@@ -127,6 +132,54 @@ defmodule Bonfire.Gatherings.Web.EventInviteTest do
       |> open(event)
       |> assert_has("[data-id=event_preview]", text: "Secret Supper")
       |> refute_has("[data-role=invite_action]")
+    end
+  end
+
+  describe "the Share menu in the answer row" do
+    @row_menu "[data-role=rsvp_row] [data-role=share_menu]"
+
+    test "is beside Invite, and has the QR code of the event's page", %{
+      conn: conn,
+      organiser: organiser
+    } do
+      event = event!(organiser, "Harvest Supper", "public", "open")
+
+      image =
+        Bonfire.UI.Common.QRCodeController.path(
+          Bonfire.Common.URIs.canonical_url(event, preload_if_needed: true),
+          "ph:calendar-blank-duotone"
+        )
+
+      conn
+      |> open(event)
+      |> assert_has("[data-role=rsvp_row] [data-role=invite_action][data-in=rsvp_row]")
+      |> assert_has("#{@row_menu} button", text: "Share")
+      |> assert_has("#{@row_menu} [data-role=boost_enabled]")
+      |> click_button("#{@row_menu} [data-role=qr_link]", "Share QR code")
+      |> assert_has("[data-role=qr_code] img[src='#{image}']")
+      |> refute_has("[data-role=qr_closed_note]")
+    end
+
+    test "on an invite-only event shows without Invite to someone who may not invite, and says the link only opens the page",
+         %{organiser: organiser} do
+      event = event!(organiser, "Secret Supper", "public", "invite_only")
+      {guest, guest_conn} = signed_in()
+      refute Bonfire.Boundaries.can?(guest, :invite, event)
+
+      guest_conn
+      |> open(event)
+      |> assert_has(@row_menu)
+      |> refute_has("[data-role=invite_action]")
+      |> click_button("#{@row_menu} [data-role=qr_link]", "Share QR code")
+      |> assert_has("[data-role=qr_closed_note]", text: "This only opens the page")
+    end
+
+    test "shows to a visitor", %{organiser: organiser} do
+      event = event!(organiser, "Harvest Supper", "public", "open")
+
+      conn()
+      |> get_conn_render("/discussion/#{event.id}")
+      |> assert_has("#{@row_menu} [data-role=qr_link]", text: "Share QR code")
     end
   end
 
@@ -206,7 +259,7 @@ defmodule Bonfire.Gatherings.Web.EventInviteTest do
       |> open(event)
       |> unwrap(fn view ->
         view
-        |> element("[data-role=rsvp_row] [data-role=invite_action] button")
+        |> element("[data-role=rsvp_row] [data-role=invite_action][data-in=rsvp_row] button")
         |> render_click()
 
         assert has_element?(view, "[data-role=contact_picker_submit][disabled]")
@@ -228,6 +281,109 @@ defmodule Bonfire.Gatherings.Web.EventInviteTest do
       assert [_] = invited_edges(friend, event)
     end
 
+    if Bonfire.Common.Extend.extension_enabled?(:bonfire_invite_links) do
+      test "lets someone who may invite to the instance choose that people elsewhere can sign up, off by default" do
+        account = fake_account!()
+        admin = fake_admin!(account)
+        event = event!(admin, "Harvest Supper", "public", "open")
+        toggle = "[data-role=invite_picker] [data-role=invite_with_signup]"
+        submit = "[data-role=contact_picker_submit]"
+
+        open_picker = fn view ->
+          view
+          |> element("[data-role=rsvp_row] [data-role=invite_action][data-in=rsvp_row] button")
+          |> render_click()
+        end
+
+        # control: signups are open, so there is nothing to choose
+        conn(user: admin, account: account)
+        |> open(event)
+        |> unwrap(fn view ->
+          open_picker.(view)
+          assert has_element?(view, submit)
+          refute has_element?(view, toggle)
+          Phoenix.LiveViewTest.render(view)
+        end)
+
+        invite_only_instance!()
+
+        conn(user: admin, account: account)
+        |> open(event)
+        |> unwrap(fn view ->
+          open_picker.(view)
+          refute has_element?(view, "#{toggle} input[checked]")
+          refute has_element?(view, "#{submit}[phx-value-signup=true]")
+
+          view |> element("#{toggle} input") |> render_click()
+          assert has_element?(view, "#{toggle} input[checked]")
+          assert has_element?(view, "#{submit}[phx-value-signup=true]")
+          Phoenix.LiveViewTest.render(view)
+        end)
+      end
+
+      test "doesn't offer signing up to someone who may not invite to the instance", %{
+        conn: conn,
+        organiser: organiser
+      } do
+        invite_only_instance!()
+
+        conn
+        |> open(event!(organiser, "Harvest Supper", "public", "open"))
+        |> unwrap(fn view ->
+          view
+          |> element("[data-role=rsvp_row] [data-role=invite_action][data-in=rsvp_row] button")
+          |> render_click()
+
+          assert has_element?(view, "[data-role=contact_picker_submit]")
+          refute has_element?(view, "[data-role=invite_with_signup]")
+          Phoenix.LiveViewTest.render(view)
+        end)
+      end
+
+      test "makes a link to the event below the people, which lets in whoever uses it", %{
+        conn: conn,
+        organiser: organiser
+      } do
+        event = event!(organiser, "Harvest Supper", "mentions", "invite_only")
+        friend = fake_user!(fake_account!())
+
+        conn
+        |> open(event)
+        |> unwrap(fn view ->
+          view
+          |> element("[data-role=rsvp_row] [data-role=invite_action][data-in=rsvp_row] button")
+          |> render_click()
+
+          view
+          |> element("[data-role=invite_picker] form[data-id=generate_invite_link]")
+          |> render_submit(%{"invite_link" => %{"max_uses" => "2", "max_days_valid" => "7"}})
+
+          assert has_element?(view, "#invites_list input[value*='/invitation/']")
+
+          assert %{edges: [link]} =
+                   Bonfire.Invite.Links.list_paginated([], current_user: organiser, object: event)
+
+          # the QR code opens with the event's icon, not the one for invites to the instance
+          image =
+            Bonfire.UI.Common.QRCodeController.path(
+              Bonfire.Invite.Links.link_url(link),
+              "ph:calendar-blank-duotone"
+            )
+
+          view |> element("#invites_list [data-role=qr_link]") |> render_click()
+          assert has_element?(view, "[data-role=qr_code] img[src='#{image}']")
+
+          Phoenix.LiveViewTest.render(view)
+        end)
+
+        assert %{edges: [link]} =
+                 Bonfire.Invite.Links.list_paginated([], current_user: organiser, object: event)
+
+        assert {:ok, _} = Bonfire.Invite.Links.use_link(friend, link.id)
+        assert [_] = invited_edges(friend, event)
+      end
+    end
+
     test "confirming from a picker left open past the event's end says it has ended", %{
       conn: conn,
       organiser: organiser
@@ -239,7 +395,7 @@ defmodule Bonfire.Gatherings.Web.EventInviteTest do
       |> open(event)
       |> unwrap(fn view ->
         view
-        |> element("[data-role=rsvp_row] [data-role=invite_action] button")
+        |> element("[data-role=rsvp_row] [data-role=invite_action][data-in=rsvp_row] button")
         |> render_click()
 
         view
@@ -279,7 +435,7 @@ defmodule Bonfire.Gatherings.Web.EventInviteTest do
       |> open(event)
       |> unwrap(fn view ->
         view
-        |> element("[data-role=rsvp_row] [data-role=invite_action] button")
+        |> element("[data-role=rsvp_row] [data-role=invite_action][data-in=rsvp_row] button")
         |> render_click()
 
         view
@@ -306,7 +462,7 @@ defmodule Bonfire.Gatherings.Web.EventInviteTest do
       from(e in Bonfire.Data.Edges.Edge,
         where:
           e.subject_id == ^person.id and e.object_id == ^event.id and
-            e.table_id == ^Bonfire.Gatherings.RSVP.Invited.__pointers__(:table_id)
+            e.table_id == ^Bonfire.Invite.Links.Invited.__pointers__(:table_id)
       )
       |> Bonfire.Common.Repo.all()
     end
@@ -347,6 +503,27 @@ defmodule Bonfire.Gatherings.Web.EventInviteTest do
       with_event_composer(user, account, fn composer ->
         assert has_element?(composer, "[data-role=event_invite]", "Invite people")
         assert has_element?(composer, "[data-role=event_invite] [data-role=open_modal]")
+      end)
+    end
+
+    test "the form offers letting people elsewhere sign up, only to someone who may invite to the instance",
+         %{
+           organiser: user,
+           account: account
+         } do
+      invite_only_instance!()
+      toggle = "[data-role=event_invite] input[type=checkbox][name=invite_with_signup]"
+
+      with_event_composer(user, account, fn composer ->
+        assert has_element?(composer, "[data-role=event_invite]")
+        refute has_element?(composer, toggle)
+      end)
+
+      admin_account = fake_account!()
+
+      with_event_composer(fake_admin!(admin_account), admin_account, fn composer ->
+        assert has_element?(composer, toggle)
+        refute has_element?(composer, toggle <> "[checked]")
       end)
     end
 

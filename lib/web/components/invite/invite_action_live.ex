@@ -1,5 +1,5 @@
 defmodule Bonfire.Gatherings.Web.InviteActionLive do
-  @moduledoc "The \"Invite\" item of an event's boost menu and the small button beside Add to calendar in the answer block's row: opens the picker (`Bonfire.Gatherings.Web.InvitePickerLive`) in a modal. Shown only to someone who may invite."
+  @moduledoc "The \"Invite\" item of an event's boost menu and the small button beside Add to calendar in the answer block's row: opens the picker in a modal (`Bonfire.Invite.Links.Web.InviteButtonLive`). Shown only to someone who may invite."
   use Bonfire.UI.Common.Web, :stateless_component
 
   prop object, :any, required: true

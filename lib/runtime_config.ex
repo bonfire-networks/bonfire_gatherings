@@ -38,12 +38,11 @@ defmodule Bonfire.Gatherings.RuntimeConfig do
 
     # what an answer to an event is called in notifications: its activity's verb is a plain join
     config :bonfire_social, Bonfire.Social.Activities,
-      edge_experiences: %{
-        Bonfire.Gatherings.RSVP.Going.__pointers__(:table_id) => :rsvp_going,
-        Bonfire.Gatherings.RSVP.Interested.__pointers__(:table_id) => :rsvp_interested,
-        Bonfire.Gatherings.RSVP.NotGoing.__pointers__(:table_id) => :rsvp_not_going,
-        Bonfire.Gatherings.RSVP.Invited.__pointers__(:table_id) => :rsvp_invited
-      }
+      edge_experiences: [
+        rsvp_going: Bonfire.Gatherings.RSVP.Going.__pointers__(:table_id),
+        rsvp_interested: Bonfire.Gatherings.RSVP.Interested.__pointers__(:table_id),
+        rsvp_not_going: Bonfire.Gatherings.RSVP.NotGoing.__pointers__(:table_id)
+      ]
 
     # a request to attend an event is decided by its organiser, before the group one is asked, as a request to join an event or a group is the same kind of request (see `Bonfire.Social.Requests.accept/2` for the keys)
     config :bonfire_social, Bonfire.Social.Requests,
