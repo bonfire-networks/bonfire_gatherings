@@ -7,6 +7,7 @@ defmodule Bonfire.Gatherings.Events do
   alias Bonfire.Data.Edges.Edge
   alias Bonfire.Gatherings.Event
   alias Bonfire.Gatherings.RSVP.{Going, Interested}
+  alias Bonfire.Gatherings.RSVPs
   alias Bonfire.Social.FeedLoader
   alias Bonfire.Social.Graph.Follows
   alias Bonfire.Social.Objects
@@ -296,6 +297,49 @@ defmodule Bonfire.Gatherings.Events do
 
   @doc "Lists the events the viewer may see that have ended (the opposite of `list_upcoming/1`: an end passed, or with no end the end of the day it starts passed), most recent start first, a page at a time."
   def list_past(opts \\ []), do: list_by_time(:past, opts)
+
+  # called by `Bonfire.Invite.Links.Invitations`, which finds the context module from the event
+  defdelegate invite(inviter, person, event, opts), to: RSVPs
+
+  @doc """
+  Invites someone who used an invite link to the event that `inviter` made (`Bonfire.Invite.Links.use_link/2`), as `Bonfire.Gatherings.RSVPs.invite/4` does by name, with the same checks. They then answer it themselves.
+
+  Returns `{:ok, %{invited: true}}`, with `already: true` for someone who was invited or has answered. Refused for an event hosted elsewhere, as only its host offers invitations.
+  """
+  def accept_invite_link(person, event, inviter, opts \\ [])
+
+  def accept_invite_link(%{} = person, %{} = event, %{} = inviter, opts) do
+    event = repo().maybe_preload(event, created: [creator: [character: :peered]])
+
+    if Bonfire.Social.is_local?(event) do
+      # read before inviting, which makes it true
+      already? = RSVPs.invited_or_answered?(person, event)
+
+      with {:ok, _} <- RSVPs.invite(inviter, person, event, opts),
+           do: {:ok, if(already?, do: %{invited: true, already: true}, else: %{invited: true})}
+    else
+      {:error, :hosted_elsewhere}
+    end
+  end
+
+  def accept_invite_link(_person, _event, _inviter, _opts), do: {:error, :not_permitted}
+
+  @doc "What an invite link to the event says about it (`Bonfire.Invite.Links.invitation/2`): its name, and whether the person organises it, was invited or has answered. Checks no boundary, as whoever holds the link may read the event."
+  def invite_link_preview(event, person) do
+    event = repo().maybe_preload(event, [:post_content, :created])
+
+    %{
+      type: :event,
+      object: event,
+      name: e(event, :post_content, :name, nil),
+      already:
+        not is_nil(person) and
+          (e(event, :created, :creator_id, nil) == id(person) or
+             RSVPs.invited_or_answered?(person, event)),
+      # a private event too, as it is sent inside the invitation
+      remote: true
+    }
+  end
 
   @doc """
   Whether the event has ended at `now`, by the rule `list_past/1` uses: its end has passed, or with no end the day it starts is over, in the event's time zone (UTC when it has none, or one that is not known).

@@ -42,9 +42,25 @@ defmodule Bonfire.Gatherings.Web.EventRSVPLive do
   prop my_request, :any, default: nil
   # `[%{request:, person:}]`, only for the organiser
   prop requests_list, :any, default: nil
+  # the people invited who haven't answered, only for the organiser
+  prop invited_list, :any, default: nil
 
   # set by `Bonfire.UI.Social.Activity.JoinRequestActionsLive` once the organiser decides a listed request: `%{request_id:, status:}`
   prop request_decided, :any, default: nil
+
+  @doc "Whether people can only attend once invited or accepted, read from the membership the page loaded with the event's boundary (false when it didn't). A remote event stored as invite only may just be on a host that takes no answers from here, so of those only the ones to ask at count."
+  def closed?(object, object_boundary) do
+    with %MapSet{} = acl_ids <- e(object_boundary, :membership_acl_ids, nil),
+         slug = Bonfire.Boundaries.Presets.membership_slug_from_acl_ids(acl_ids) do
+      case Bonfire.Boundaries.Presets.dimension_slug_meta(:membership, slug)[:join_mode] do
+        "request" -> true
+        "invite" -> Bonfire.Social.is_local?(object)
+        _ -> false
+      end
+    else
+      _ -> false
+    end
+  end
 
   def update_many(assigns_sockets) do
     # a decision, or an answer to the viewer's request, is only that message, without the assigns the batch preload reads

@@ -135,6 +135,20 @@
           in_menu="rsvp_row"
           parent_id="rsvp_row"
         />
+        <StatefulComponent
+          module={maybe_component(Bonfire.UI.Reactions.BoostActionLive, @__context__)}
+          id={ComponentID.new(Bonfire.UI.Reactions.BoostActionLive, id(@object), "rsvp_row")}
+          object={@object}
+          object_id={id(@object)}
+          object_type={Bonfire.Common.Types.object_type(@object)}
+          object_boundary={@object_boundary}
+          creator={e(@object, :created, :creator, nil)}
+          parent_id="rsvp_row"
+          show_counts={false}
+          trigger_text={l("Share")}
+          trigger_class={EventStatusLive.action_class()}
+          closed={closed?(@object, @object_boundary)}
+        />
         <Bonfire.Gatherings.Web.AddToCalendarLive
           :if={!@ended}
           id={"#{@id}_calendar"}
@@ -177,5 +191,11 @@
         </div>
       {/for}
     </dl>
+
+    <Bonfire.Invite.Links.Web.InvitedPeopleLive
+      people={@invited_list || []}
+      label={l("Invited, no answer yet")}
+      class="p-4 border-t border-divider"
+    />
   </div>
 </div>

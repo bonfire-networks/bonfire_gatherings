@@ -9,7 +9,9 @@ defmodule Bonfire.Gatherings.RSVPs do
   alias Bonfire.Data.Edges.EdgeTotal
   alias Bonfire.Gatherings.Event
   alias Bonfire.Gatherings.Events
-  alias Bonfire.Gatherings.RSVP.{Going, Interested, Invited, NotGoing}
+  alias Bonfire.Gatherings.RSVP.{Going, Interested, NotGoing}
+  alias Bonfire.Invite.Links.Invitations
+  alias Bonfire.Invite.Links.Invited
   alias Bonfire.Gatherings.WhoCanInvite
   alias Bonfire.Social.Activities
   alias Bonfire.Social.Edges
@@ -197,7 +199,7 @@ defmodule Bonfire.Gatherings.RSVPs do
     * An event hosted here that only invited people may attend (membership `invite_only`): the invitee is granted `:see`, `:read` and `:join` on the event's own ACL, and `:invite` too as the event's `Bonfire.Gatherings.WhoCanInvite` level says: not at all for `organisers`, only when the inviter is the organiser or holds `:administer` or `:mediate` on the event for `one_level`, always for `chain` and `anyone_who_can_see`.
     * Any other event: a nudge. It is recorded and told, and nothing is granted, as the invitee could read and answer already. Someone who cannot read the event is refused (an error naming them), as there is nothing to nudge them to.
 
-  The person's answer replaces the invitation. It is not counted. A new invitation to someone on another instance is sent on, once stored (`Bonfire.Gatherings.RSVPs.Federation`, verb `:invite`), unless `skip_federation: true`; one to a person here is not.
+  The person's answer replaces the invitation. It is not counted. A new invitation to someone on another instance is sent on, once stored (`Bonfire.Gatherings.RSVPs.Federation`, verb `:invite`), or as a direct message with a link if their software doesn't read that (`Bonfire.Invite.Links.Invitations`, where `with_signup: true` lets them sign up here with it), unless `skip_federation: true`; one to a person here is not.
 
   Once the event has ended (`Bonfire.Gatherings.Events.ended?/2`), nobody is invited: `{:error, :event_ended}`, and nothing is stored, told or sent.
   """
@@ -297,23 +299,32 @@ defmodule Bonfire.Gatherings.RSVPs do
         {:ok, answer_struct(edge)}
 
       existing ->
+        # only a new invitation is sent, to an invitee elsewhere. Asked before the transaction, as it can make a request
+        tell_by = if is_nil(existing), do: Invitations.tell_by(invitee, :event, opts)
+
         with {:ok, result} = ok <-
                repo().transact_with(fn ->
                  if grants_invitation?(inviter, event), do: grant_invitee(inviter, invitee, event)
 
                  if existing,
                    do: {:ok, answer_struct(existing)},
-                   else: insert_invited(inviter, invitee, event, opts)
+                   # someone who can't be messaged isn't invited either, as nothing would tell them
+                   else:
+                     Invitations.record(
+                       inviter,
+                       invitee,
+                       event,
+                       Keyword.put(opts, :tell_by, tell_by)
+                     )
                end) do
-          # sent once the invitation is stored, and only a new one, to an invitee elsewhere
-          if is_nil(existing) and !opts[:skip_federation] and
-               not Bonfire.Social.is_local?(invitee),
-             do:
-               Bonfire.Social.maybe_federate(inviter, :invite, result, nil,
-                 federation_module: Bonfire.Gatherings.RSVPs.Federation,
-                 event: event,
-                 invitee: invitee
-               )
+          # sent once the invitation is stored
+          if tell_by == :invite,
+            do:
+              Bonfire.Social.maybe_federate(inviter, :invite, result, nil,
+                federation_module: Bonfire.Gatherings.RSVPs.Federation,
+                event: event,
+                invitee: invitee
+              )
 
           ok
         end
@@ -328,18 +339,9 @@ defmodule Bonfire.Gatherings.RSVPs do
     grant_on(event, invitee, verbs)
   end
 
-  defp grant_on(event, person, verbs) do
-    with {:ok, acl} <-
-           Bonfire.Boundaries.Acls.get_or_create_object_custom_acl(event,
-             skip_boundary_check: true
-           ) do
-      for verb <- verbs,
-          do:
-            Bonfire.Boundaries.Grants.grant(id(person), uid!(acl), verb, true,
-              skip_boundary_check: true
-            )
-    end
-  end
+  defp grant_on(event, person, verbs),
+    do:
+      Bonfire.Boundaries.Controlleds.grant_verbs(person, event, verbs, skip_boundary_check: true)
 
   defp invitee_may_invite?(inviter, event) do
     case WhoCanInvite.get(event) do
@@ -354,24 +356,6 @@ defmodule Bonfire.Gatherings.RSVPs do
       _ ->
         false
     end
-  end
-
-  defp insert_invited(inviter, invitee, event, opts) do
-    Edges.insert_and_publish(
-      Invited,
-      invitee,
-      @verb,
-      event,
-      Keyword.merge(opts,
-        boundary: "mentions",
-        activity_subject: inviter,
-        # the invitee reads it and is told, and the event's creator is not told of whom someone else invites
-        to_circles: [id(invitee)],
-        to_feeds: [notifications: [id(invitee)]],
-        notify_creator: false,
-        skip_federation: true
-      )
-    )
   end
 
   defp join_verb, do: Bonfire.Boundaries.Verbs.get_id!(:join)
@@ -650,6 +634,10 @@ defmodule Bonfire.Gatherings.RSVPs do
     Enum.each(edge_ids, &Activities.delete(&1, skip_boundary_check: true))
   end
 
+  @doc "Whether the person has been invited to the event, or has answered it (which replaces the invitation)."
+  def invited_or_answered?(%{} = person, %{} = event),
+    do: existing_edges_query(person, event) |> repo().exists?()
+
   # the person's answer or invitation to the event, the one they have
   defp existing_edge(user, event), do: existing_edges_query(user, event) |> repo().one()
 
@@ -743,6 +731,18 @@ defmodule Bonfire.Gatherings.RSVPs do
 
   def list_for_organiser(_user, _event),
     do: error(l("Sorry, only the organiser can see who answered"))
+
+  @doc "The people invited to the event who haven't answered yet, as `{:ok, people}`, for the event's creator (the organiser) only; anyone else gets an error."
+  def list_invited_for_organiser(%{} = user, %{} = event) do
+    event = repo().maybe_preload(event, :created)
+
+    if organiser?(user, event),
+      do: {:ok, Invitations.list_people(event)},
+      else: error(l("Sorry, only the organiser can see who was invited"))
+  end
+
+  def list_invited_for_organiser(_user, _event),
+    do: error(l("Sorry, only the organiser can see who was invited"))
 
   defp answer_table_id(answer), do: Map.fetch!(@schemas, answer).__pointers__(:table_id)
 

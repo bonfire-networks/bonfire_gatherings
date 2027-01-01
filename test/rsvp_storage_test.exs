@@ -60,7 +60,7 @@ defmodule Bonfire.Gatherings.RSVPStorageTest do
     me = fake_user!(fake_account!())
     event = event!(me)
 
-    assert {:ok, _} = answer(Bonfire.Gatherings.RSVP.Invited, me, event)
+    assert {:ok, _} = answer(Bonfire.Invite.Links.Invited, me, event)
     assert {0, 0} = counts(event)
     assert_raise Ecto.ConstraintError, ~r/unique/i, fn -> answer(Going, me, event) end
 
@@ -68,7 +68,7 @@ defmodule Bonfire.Gatherings.RSVPStorageTest do
     assert {:ok, _} = answer(Going, other, event)
 
     assert_raise Ecto.ConstraintError, ~r/unique/i, fn ->
-      answer(Bonfire.Gatherings.RSVP.Invited, other, event)
+      answer(Bonfire.Invite.Links.Invited, other, event)
     end
   end
 

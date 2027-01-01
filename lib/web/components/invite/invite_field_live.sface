@@ -21,6 +21,17 @@
   >
     <span :for={pick <- picks(@smart_input_opts)} class="badge badge-primary badge-sm">{elem(pick, 1)}</span>
   </div>
+  {!-- `ignore`, as the form rendering again (with each person picked) would untick it --}
+  <div
+    :if={Bonfire.Invite.Links.may_offer_signup?(current_user(@__context__))}
+    id="event_invite_with_signup"
+    phx-update="ignore"
+  >
+    <label class="flex items-center gap-3 cursor-pointer">
+      <input type="checkbox" name="invite_with_signup" value="true" class="checkbox">
+      <span class="type-meta">{l("Also allow people from other instances to sign up to this instance")}</span>
+    </label>
+  </div>
   <Bonfire.UI.Common.OpenModalLive
     id="event_invite_picker_modal"
     title_text={l("Invite people")}
@@ -28,7 +39,7 @@
     open_btn_wrapper_class="btn btn-sm btn-outline border-divider self-start"
     no_actions
     modal_assigns={[
-      modal_component: Bonfire.Gatherings.Web.InvitePickerLive,
+      modal_component: Bonfire.Invite.Links.Web.InvitePickerLive,
       modal_component_stateful?: true,
       for_composer: true,
       smart_input_opts: @smart_input_opts,
