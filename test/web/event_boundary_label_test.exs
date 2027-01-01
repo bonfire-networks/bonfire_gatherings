@@ -44,6 +44,23 @@ defmodule Bonfire.Gatherings.Web.EventBoundaryLabelTest do
   defp label({_slug, %{name: name}}), do: name
   defp label({_slug, name}), do: name
 
+  test "narrowing who can see an event leaves who can attend it as it was", %{
+    organiser: organiser
+  } do
+    event = event!(organiser, "Narrowed Supper", "open", "public")
+    join_acl_id = Boundaries.Acls.get_id!(:everyone_may_join)
+    acl_ids = fn -> Boundaries.Controlleds.list_acl_ids_on_objects([event.id])[event.id] end
+    assert join_acl_id in acl_ids.(), "control: anyone may attend"
+
+    assert {:ok, _} =
+             Bonfire.Social.Objects.reset_preset_boundary(organiser, event, nil,
+               to_boundaries: "mentions"
+             )
+
+    assert join_acl_id in acl_ids.()
+    refute Boundaries.Acls.get_id!(:everyone_may_see_read) in acl_ids.()
+  end
+
   describe "the label made from an event's loaded boundary" do
     test "is Ask to attend for a public event people ask to attend", %{organiser: organiser} do
       event = event!(organiser, "Ask Supper", "on_request", "public")

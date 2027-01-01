@@ -13,7 +13,9 @@ defmodule Bonfire.Gatherings.Web.WidgetUpcomingEventsLive do
     id: :upcoming_events,
     # which circle's events it shows, chosen in edit mode and in the dashboard settings
     settings: Bonfire.UI.Boundaries.WidgetCircleSelectLive,
-    skeleton: :list
+    skeleton: :list,
+    description: l("What's coming up"),
+    empty_note: l("Shows once there is an event")
   )
 
   @doc "A circle or its id, for the events of its members; the one chosen in the widget settings when not given, and with none, every upcoming event."

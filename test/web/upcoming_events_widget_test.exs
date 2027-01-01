@@ -238,12 +238,14 @@ defmodule Bonfire.Gatherings.Web.UpcomingEventsWidgetTest do
       session =
         conn
         |> visit("/settings/user/dashboard")
+        |> click_button("[data-role=widget_row][data-widget-id=upcoming_events] [data-role=open_modal]", "")
+        |> assert_has("[data-role=widget_options] option", text: "Seed circle")
         # the built-in circles each account gets (followers, followed, ghosting…) are not offered, as on /circles
-        |> refute_has("[data-widget-id=upcoming_events] option", text: "Untitled circle")
-        |> refute_has("[data-widget-id=upcoming_events] option", text: "People who follow me")
-        # on the widget's tile; by its selector, not within the tile: `within` hides the form the select belongs to
+        |> refute_has("[data-role=widget_options] option", text: "Untitled circle")
+        |> refute_has("[data-role=widget_options] option", text: "People who follow me")
+        # by its selector, not within the sheet: `within` hides the form the select belongs to
         |> PhoenixTest.select(
-          "[data-widget-id=upcoming_events] [data-role=widget-edit-controls] select",
+          "[data-role=widget_options] select",
           "Circle shown on the dashboard",
           option: "Seed circle"
         )
@@ -259,8 +261,9 @@ defmodule Bonfire.Gatherings.Web.UpcomingEventsWidgetTest do
 
       session
       |> visit("/settings/user/dashboard")
+      |> click_button("[data-role=widget_row][data-widget-id=upcoming_events] [data-role=open_modal]", "")
       |> PhoenixTest.select(
-        "[data-widget-id=upcoming_events] [data-role=widget-edit-controls] select",
+        "[data-role=widget_options] select",
         "Circle shown on the dashboard",
         option: "All events"
       )
